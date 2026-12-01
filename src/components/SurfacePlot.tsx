@@ -116,7 +116,7 @@ export function SurfacePlot({
 
   const layout = useMemo<Partial<Layout>>(() => {
     const axis = (title: string) => ({
-      title: { text: title, font: { color: theme.textSecondary, size: 12 } },
+      title: { text: title, font: { color: theme.textSecondary, size: 11 } },
       gridcolor: theme.grid,
       zerolinecolor: theme.grid,
       linecolor: theme.grid,
@@ -127,16 +127,16 @@ export function SurfacePlot({
     return {
       paper_bgcolor: theme.surface,
       plot_bgcolor: theme.surface,
-      font: { family: 'Inter, system-ui, sans-serif', color: theme.text },
+      font: { family: theme.font, color: theme.text },
       margin: { l: 0, r: 0, t: 0, b: 0 },
       // Keeps the camera where the user left it across data refreshes and control changes.
       uirevision: 'keep',
-      hoverlabel: { bgcolor: theme.surface, bordercolor: theme.grid, font: { color: theme.text } },
+      hoverlabel: { bgcolor: theme.surface, bordercolor: theme.accent, font: { family: theme.font, color: theme.text } },
       scene: {
-        xaxis: axis(xMode === 'strike' ? 'Strike (USD)' : 'ln(K / F)'),
+        xaxis: axis(xMode === 'strike' ? 'strike' : 'ln(K/F)'),
         yaxis: logTime
-          ? { ...axis('Days to expiry'), type: 'log', tickvals: LOG_DTE_TICKS, ticktext: LOG_DTE_TICKS.map(String) }
-          : { ...axis('Days to expiry'), type: 'linear' },
+          ? { ...axis('dte'), type: 'log', tickvals: LOG_DTE_TICKS, ticktext: LOG_DTE_TICKS.map(String) }
+          : { ...axis('dte'), type: 'linear' },
         zaxis: axis(zTitle),
         aspectmode: 'manual',
         aspectratio: { x: 1.4, y: 1.2, z: 0.8 },

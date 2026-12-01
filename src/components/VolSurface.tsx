@@ -20,7 +20,7 @@ export function VolSurface({ points, xMode, logTime, theme, strikeDecimals }: Pr
     <SurfacePlot
       points={otm}
       value={ivPercent}
-      zTitle="Implied vol (%)"
+      zTitle="iv (%)"
       zFormat=".1f"
       colorscale={theme.volScale}
       xMode={xMode}

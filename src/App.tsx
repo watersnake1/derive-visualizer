@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import { useInstruments, useOptionCurrencies, useSpot, useTickers } from './api/queries'
 import { buildChain, filterChain } from './domain/chain'
@@ -7,14 +7,12 @@ import { Controls, DEFAULT_CONTROLS, type ControlState } from './components/Cont
 import { DataTable } from './components/DataTable'
 import { GREEK_LABELS, GreeksSurface } from './components/GreeksSurface'
 import { VolSurface } from './components/VolSurface'
-import { plotTheme, useColorScheme } from './components/theme'
+import { TERMINAL_THEME as theme } from './components/theme'
 
 const pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 2, signDisplay: 'always' })
 
 export function App() {
   const [controls, setControls] = useState<ControlState>(DEFAULT_CONTROLS)
-  const scheme = useColorScheme()
-  const theme = useMemo(() => plotTheme(scheme), [scheme])
   const queryClient = useQueryClient()
   const fetching = useIsFetching() > 0
   const { asset, greek, side } = controls
@@ -47,37 +45,62 @@ export function App() {
   const sidePoints = filtered.filter((p) => p.type === side)
   // Derive rounds greeks to 5 decimals, which zeroes vega/theta on very low-priced assets.
   const greekRoundsToZero = sidePoints.length > 0 && sidePoints.every((p) => p[greek] === 0)
+  const sideName = side === 'C' ? 'call' : 'put'
+  const updated = tickers.dataUpdatedAt ? new Date(tickers.dataUpdatedAt).toLocaleTimeString() : '--:--:--'
+
+  const flags = [
+    `--asset ${asset}`,
+    `--greek ${greek}`,
+    `--side ${sideName}`,
+    `--x ${controls.xMode === 'strike' ? 'strike' : 'ln(K/F)'}`,
+    `--strikes ±${controls.strikeRange * 100}%`,
+    `--min-dte ${controls.minDte}`,
+    controls.logTime ? '--log-time' : '',
+  ]
+    .filter(Boolean)
 
   const placeholder = (
     <div className="plot placeholder">
-      {loading ? `Loading ${asset} options from Derive…` : 'No options in this strike / expiry window.'}
+      <span>
+        {loading ? `> fetching ${asset} option chain from derive` : '> no options in this strike / expiry window'}
+        <span className="cursor" aria-hidden="true" />
+      </span>
     </div>
   )
 
   return (
     <div className="app">
       <header className="header">
-        <div>
-          <h1>{asset} options surface</h1>
-          <p className="muted">Live data from Derive · refreshes every 30s</p>
+        <div className="titlebar">
+          <span className="titlebar-name">derive-surface</span>
+          <span className="dim">api.derive.xyz/v3 · refresh 30s</span>
         </div>
-        <div className="header-stats">
-          {spotPrice !== undefined && (
-            <div className="stat">
-              <span className="stat-label">{asset} spot</span>
-              <span className="stat-value">{formatPrice(spotPrice, decimals, true)}</span>
-              {typeof change === 'number' && <span className="stat-sub">{pct.format(change)} 24h</span>}
-            </div>
-          )}
-          <div className="stat">
-            <span className="stat-label">Updated</span>
-            <span className="stat-value small">
-              {tickers.dataUpdatedAt ? new Date(tickers.dataUpdatedAt).toLocaleTimeString() : '–'}
-            </span>
+        <div className="prompt-row">
+          <p className="prompt">
+            <span className="prompt-user">user@derive</span>:<span className="prompt-path">~</span>
+            <span className="prompt-sign">$</span> ./surface{' '}
+            {flags.map((flag) => (
+              // Each flag wraps as a unit; browsers otherwise break after the leading "--".
+              <Fragment key={flag}>
+                <span className="flag">{flag}</span>{' '}
+              </Fragment>
+            ))}
+            <span className="cursor" aria-hidden="true" />
+          </p>
+          <div className="header-stats">
+            {spotPrice !== undefined && (
+              <div className="stat">
+                <span className="stat-label">{asset}/USD</span>
+                <span className="stat-value">{formatPrice(spotPrice, decimals, true)}</span>
+                {typeof change === 'number' && (
+                  <span className={`stat-sub ${change >= 0 ? 'up' : 'down'}`}>{pct.format(change)} 24h</span>
+                )}
+              </div>
+            )}
+            <button type="button" className="refresh" onClick={() => queryClient.invalidateQueries()} disabled={fetching}>
+              {fetching ? '[ syncing… ]' : '[ refresh ]'}
+            </button>
           </div>
-          <button type="button" className="refresh" onClick={() => queryClient.invalidateQueries()} disabled={fetching}>
-            {fetching ? 'Refreshing…' : 'Refresh'}
-          </button>
         </div>
       </header>
 
@@ -85,25 +108,27 @@ export function App() {
 
       {error && (
         <div className="banner" role="alert">
-          ⚠ Could not load Derive data: {error.message}
+          <span className="err-tag">ERR</span> could not load derive data: {error.message}
           {chain.length > 0 && ' · showing last good snapshot'}
         </div>
       )}
 
       <main className="panels">
         <section className="panel">
-          <h2>
-            {GREEK_LABELS[greek].title} · {side === 'C' ? 'calls' : 'puts'}
-          </h2>
-          <p className="muted caption">
-            Surface interpolated between listed strikes per expiry; dots are listed instruments.
-          </p>
+          <div className="pane-head">
+            <h2>
+              <span className="pane-index">[1]</span> greeks::{GREEK_LABELS[greek].title.split(' ')[0]}/{sideName}
+            </h2>
+            <p className="caption"># interpolated between listed strikes per expiry · dots = listed instruments</p>
+          </div>
           {loading || emptyWindow ? (
             placeholder
           ) : greekRoundsToZero ? (
             <div className="plot placeholder">
-              Derive reports greeks to 5 decimals, so {GREEK_LABELS[greek].title.split(' ')[0]!.toLowerCase()} rounds to
-              0 for every {asset} {side === 'C' ? 'call' : 'put'} shown.
+              <span>
+                <span className="warn-tag">WARN</span> derive reports greeks to 5 decimals; {greek} rounds to 0 for
+                every {asset} {sideName} shown
+              </span>
             </div>
           ) : (
             <GreeksSurface
@@ -118,8 +143,12 @@ export function App() {
           )}
         </section>
         <section className="panel">
-          <h2>Implied volatility · OTM</h2>
-          <p className="muted caption">Mark IV, puts below the forward and calls above.</p>
+          <div className="pane-head">
+            <h2>
+              <span className="pane-index">[2]</span> implied_vol::otm
+            </h2>
+            <p className="caption"># mark iv · puts below the forward, calls above</p>
+          </div>
           {loading || emptyWindow ? (
             placeholder
           ) : (
@@ -134,14 +163,24 @@ export function App() {
         </section>
       </main>
 
-      <p className="muted footnote">
-        {filtered.length} options across {expiryCount} {expiryCount === 1 ? 'expiry' : 'expiries'} shown
-        {expiryCount === 1 && ' (one expiry, so each plot is a single curve rather than a surface)'}. Greeks per 1{' '}
-        {asset} contract, as reported by Derive (Black-76 on the forward): vega in USD per vol point, theta in USD per
+      <p className="footnote">
+        # {filtered.length} options across {expiryCount} {expiryCount === 1 ? 'expiry' : 'expiries'}
+        {expiryCount === 1 && ' (one expiry, so each plot is a single curve rather than a surface)'}. greeks per 1{' '}
+        {asset} contract as reported by derive (black-76 on the forward): vega in usd per vol point, theta in usd per
         day.
       </p>
 
       <DataTable points={filtered} priceDecimals={decimals} />
+
+      <footer className="statusbar" aria-live="polite">
+        <span className={`mode ${error ? 'mode-err' : fetching ? 'mode-sync' : ''}`}>
+          {error ? 'ERROR' : fetching ? 'SYNC' : 'LIVE'}
+        </span>
+        <span>{asset}</span>
+        <span>{filtered.length} opts</span>
+        <span>{expiryCount} exp</span>
+        <span className="statusbar-right">upd {updated}</span>
+      </footer>
     </div>
   )
 }

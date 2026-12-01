@@ -4,11 +4,11 @@ import { SurfacePlot, type XMode } from './SurfacePlot'
 import type { PlotTheme } from './theme'
 
 export const GREEK_LABELS: Record<Greek, { title: string; format: string }> = {
-  delta: { title: 'Delta', format: '.3f' },
-  gamma: { title: 'Gamma', format: '.4~g' },
-  vega: { title: 'Vega ($/vol pt)', format: '.4~g' },
-  theta: { title: 'Theta ($/day)', format: '.4~g' },
-  rho: { title: 'Rho', format: '.4~g' },
+  delta: { title: 'delta', format: '.3f' },
+  gamma: { title: 'gamma', format: '.4~g' },
+  vega: { title: 'vega ($/vol pt)', format: '.4~g' },
+  theta: { title: 'theta ($/day)', format: '.4~g' },
+  rho: { title: 'rho', format: '.4~g' },
 }
 
 interface Props {

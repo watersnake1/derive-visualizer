@@ -1,5 +1,4 @@
 import { GREEKS, type Greek, type OptionType } from '../domain/types'
-import { GREEK_LABELS } from './GreeksSurface'
 import type { XMode } from './SurfacePlot'
 
 export interface ControlState {
@@ -69,7 +68,7 @@ export function Controls({ value, onChange, assets }: Props) {
   return (
     <div className="controls">
       <label className="field">
-        <span className="field-label">Asset</span>
+        <span className="field-label">--asset</span>
         <select value={value.asset} onChange={(e) => set('asset', e.target.value)} disabled={!assets}>
           {(assets ?? [value.asset]).map((a) => (
             <option key={a}>{a}</option>
@@ -77,52 +76,53 @@ export function Controls({ value, onChange, assets }: Props) {
         </select>
       </label>
       <Segmented
-        label="Greek"
-        options={GREEKS.map((g) => ({ value: g, label: GREEK_LABELS[g].title.split(' ')[0]! }))}
+        label="--greek"
+        options={GREEKS.map((g) => ({ value: g, label: g }))}
         value={value.greek}
         onChange={(v) => set('greek', v)}
       />
       <Segmented
-        label="Side"
+        label="--side"
         options={[
-          { value: 'C', label: 'Calls' },
-          { value: 'P', label: 'Puts' },
+          { value: 'C', label: 'call' },
+          { value: 'P', label: 'put' },
         ]}
         value={value.side}
         onChange={(v) => set('side', v)}
       />
       <Segmented
-        label="X axis"
+        label="--x"
         options={[
-          { value: 'strike', label: 'Strike' },
+          { value: 'strike', label: 'strike' },
           { value: 'moneyness', label: 'ln(K/F)' },
         ]}
         value={value.xMode}
         onChange={(v) => set('xMode', v)}
       />
       <label className="field">
-        <span className="field-label">Strikes</span>
+        <span className="field-label">--strikes</span>
         <select value={value.strikeRange} onChange={(e) => set('strikeRange', Number(e.target.value))}>
           {STRIKE_RANGES.map((r) => (
             <option key={r} value={r}>
-              spot ±{r * 100}%
+              ±{r * 100}%
             </option>
           ))}
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Min expiry</span>
+        <span className="field-label">--min-dte</span>
         <select value={value.minDte} onChange={(e) => set('minDte', Number(e.target.value))}>
           {MIN_DTES.map((d) => (
             <option key={d} value={d}>
-              {d === 0 ? 'all' : `≥ ${d}d`}
+              {d === 0 ? 'all' : `${d}d`}
             </option>
           ))}
         </select>
       </label>
       <label className="field checkbox">
         <input type="checkbox" checked={value.logTime} onChange={(e) => set('logTime', e.target.checked)} />
-        <span>Log time axis</span>
+        <span aria-hidden="true">[{value.logTime ? 'x' : ' '}]</span>
+        <span>--log-time</span>
       </label>
     </div>
   )

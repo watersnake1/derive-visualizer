@@ -14,7 +14,9 @@ export function DataTable({ points, priceDecimals }: { points: OptionPoint[]; pr
   )
   return (
     <details className="table-wrap">
-      <summary>Data table ({rows.length} options)</summary>
+      <summary>
+        <span className="prompt-sign">$</span> cat chain.tsv <span className="dim"># {rows.length} rows</span>
+      </summary>
       <div className="table-scroll">
         <table>
           <thead>

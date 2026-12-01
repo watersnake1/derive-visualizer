@@ -1,50 +1,33 @@
-import { useSyncExternalStore } from 'react'
-
-export type Scheme = 'light' | 'dark'
-
-const query = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null
-
-export function useColorScheme(): Scheme {
-  return useSyncExternalStore(
-    (cb) => {
-      query?.addEventListener('change', cb)
-      return () => query?.removeEventListener('change', cb)
-    },
-    () => (query?.matches ? 'dark' : 'light'),
-  )
-}
-
 type Ramp = [number, string][]
 
-// Single-hue sequential ramps. The lightest step means "low" and recedes into the
-// light surface; on the dark surface the ramp is flipped so low recedes into dark.
-const BLUE = ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#184f95', '#0d366b']
-const ORANGE = ['#fde3d6', '#f8bfa3', '#f29670', '#eb6834', '#c4501f', '#963b15', '#6b290e']
+// Single-hue sequential ramps on a near-black surface: low values recede into the
+// background, high values glow. Green for greeks, amber for implied vol.
+const PHOSPHOR = ['#08240f', '#0d3b19', '#135c27', '#1b8236', '#26a947', '#46d468', '#a8f7b9']
+const AMBER = ['#2b1b00', '#4a2f00', '#704800', '#9a6400', '#c98400', '#f5a700', '#ffd98a']
 
-function ramp(steps: string[], scheme: Scheme): Ramp {
-  const ordered = scheme === 'dark' ? [...steps].reverse() : steps
-  return ordered.map((c, i) => [i / (ordered.length - 1), c])
-}
+const ramp = (steps: string[]): Ramp => steps.map((c, i) => [i / (steps.length - 1), c])
 
 export interface PlotTheme {
+  font: string
   surface: string
   text: string
   textSecondary: string
   grid: string
+  accent: string
   marker: string
   greekScale: Ramp
   volScale: Ramp
 }
 
-export function plotTheme(scheme: Scheme): PlotTheme {
-  const dark = scheme === 'dark'
-  return {
-    surface: dark ? '#1a1a19' : '#fcfcfb',
-    text: dark ? '#f0efec' : '#0b0b0b',
-    textSecondary: dark ? '#c3c2b7' : '#52514e',
-    grid: dark ? '#383835' : '#e4e3df',
-    marker: dark ? '#f0efec' : '#0b0b0b',
-    greekScale: ramp(BLUE, scheme),
-    volScale: ramp(ORANGE, scheme),
-  }
+// Keep in sync with the tokens in styles.css.
+export const TERMINAL_THEME: PlotTheme = {
+  font: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace",
+  surface: '#070b08',
+  text: '#c4f5cd',
+  textSecondary: '#6fa57a',
+  grid: '#163020',
+  accent: '#4dff7a',
+  marker: '#c4f5cd',
+  greekScale: ramp(PHOSPHOR),
+  volScale: ramp(AMBER),
 }
