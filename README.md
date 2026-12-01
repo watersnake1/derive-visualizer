@@ -17,7 +17,13 @@ pnpm install
 pnpm dev        # http://localhost:5173
 pnpm test       # unit tests (chain assembly, gridding, schema parsing)
 pnpm build
+pnpm preview    # serve the production build, with the same /api/derive proxy
 ```
+
+## Deploy
+
+Import the GitHub repo in Vercel and keep the detected Vite defaults. `vercel.json` rewrites
+`/api/derive/*` to `https://api.derive.xyz/v3/public/*`, so no serverless function or env vars are needed.
 
 ## Data sources
 
@@ -36,6 +42,7 @@ vega and theta can be exactly 0; the app says so instead of drawing a flat surfa
 single listed expiry (currently CC, ADA, VVV) are drawn as a curve, since a surface needs two expiries.
 
 Derive doesn't send CORS headers for arbitrary origins, so the browser calls `/api/derive/*` and the
-Vite dev server proxies it (see `vite.config.ts`). A production deployment needs an equivalent proxy.
+server forwards it to Derive: the Vite dev/preview server locally (`vite.config.ts`) and a rewrite on
+Vercel (`vercel.json`).
 
 Tickers refresh every 30s; instruments every 5 minutes.

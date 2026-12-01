@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "rewrites": [
+    {
+      "source": "/api/derive/:path*",
+      "destination": "https://api.derive.xyz/v3/public/:path*"
+    }
+  ]
+}
