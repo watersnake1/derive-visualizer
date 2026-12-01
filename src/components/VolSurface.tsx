@@ -11,9 +11,10 @@ interface Props {
   xMode: XMode
   logTime: boolean
   theme: PlotTheme
+  strikeDecimals: number
 }
 
-export function VolSurface({ points, xMode, logTime, theme }: Props) {
+export function VolSurface({ points, xMode, logTime, theme, strikeDecimals }: Props) {
   const otm = useMemo(() => otmPoints(points), [points])
   return (
     <SurfacePlot
@@ -25,6 +26,7 @@ export function VolSurface({ points, xMode, logTime, theme }: Props) {
       xMode={xMode}
       logTime={logTime}
       theme={theme}
+      strikeDecimals={strikeDecimals}
       label="Implied volatility surface (out-of-the-money options) by strike and days to expiry"
     />
   )

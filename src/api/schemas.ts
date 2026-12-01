@@ -57,5 +57,9 @@ export const currencySchema = z.object({
   currency: z.string(),
   spot_price: num,
   spot_price_24h: num.nullish(),
+  // Present only for currencies that have an option market.
+  option: z.object({ name: z.string() }).nullish(),
 })
 export type Currency = z.infer<typeof currencySchema>
+
+export const currencyListSchema = z.array(currencySchema)

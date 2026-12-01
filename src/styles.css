@@ -197,6 +197,8 @@ input:focus-visible {
 .placeholder {
   display: grid;
   place-items: center;
+  padding: 0 24px;
+  text-align: center;
   color: var(--text-muted);
 }
 .footnote {

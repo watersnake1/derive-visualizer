@@ -5,10 +5,10 @@ import type { PlotTheme } from './theme'
 
 export const GREEK_LABELS: Record<Greek, { title: string; format: string }> = {
   delta: { title: 'Delta', format: '.3f' },
-  gamma: { title: 'Gamma', format: '.2e' },
-  vega: { title: 'Vega ($/vol pt)', format: ',.2f' },
-  theta: { title: 'Theta ($/day)', format: ',.2f' },
-  rho: { title: 'Rho', format: ',.2f' },
+  gamma: { title: 'Gamma', format: '.4~g' },
+  vega: { title: 'Vega ($/vol pt)', format: '.4~g' },
+  theta: { title: 'Theta ($/day)', format: '.4~g' },
+  rho: { title: 'Rho', format: '.4~g' },
 }
 
 interface Props {
@@ -18,9 +18,10 @@ interface Props {
   xMode: XMode
   logTime: boolean
   theme: PlotTheme
+  strikeDecimals: number
 }
 
-export function GreeksSurface({ points, greek, side, xMode, logTime, theme }: Props) {
+export function GreeksSurface({ points, greek, side, xMode, logTime, theme, strikeDecimals }: Props) {
   const sidePoints = useMemo(() => points.filter((p) => p.type === side), [points, side])
   const value = useCallback((p: OptionPoint) => p[greek], [greek])
   const { title, format } = GREEK_LABELS[greek]
@@ -34,6 +35,7 @@ export function GreeksSurface({ points, greek, side, xMode, logTime, theme }: Pr
       xMode={xMode}
       logTime={logTime}
       theme={theme}
+      strikeDecimals={strikeDecimals}
       label={`${title} surface for ${side === 'C' ? 'calls' : 'puts'} by strike and days to expiry`}
     />
   )

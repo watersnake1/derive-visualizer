@@ -1,10 +1,13 @@
 import { useMemo } from 'react'
+import { formatPrice } from '../domain/format'
 import type { OptionPoint } from '../domain/types'
 
-const usd = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+const amount = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+// Greek magnitudes vary by orders of magnitude across assets.
+const sig = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 })
 const fixed = (n: number, d: number) => n.toFixed(d)
 
-export function DataTable({ points }: { points: OptionPoint[] }) {
+export function DataTable({ points, priceDecimals }: { points: OptionPoint[]; priceDecimals: number }) {
   const rows = useMemo(
     () => [...points].sort((a, b) => a.expiry - b.expiry || a.strike - b.strike || a.type.localeCompare(b.type)),
     [points],
@@ -35,16 +38,16 @@ export function DataTable({ points }: { points: OptionPoint[] }) {
               <tr key={p.name}>
                 <td>{p.name}</td>
                 <td>{fixed(p.dte, 1)}</td>
-                <td>{usd.format(p.mark)}</td>
+                <td>{formatPrice(p.mark, priceDecimals)}</td>
                 <td>{fixed(p.markIv * 100, 1)}%</td>
                 <td>{p.bidIv ? `${fixed(p.bidIv * 100, 1)}%` : '–'}</td>
                 <td>{p.askIv ? `${fixed(p.askIv * 100, 1)}%` : '–'}</td>
                 <td>{fixed(p.delta, 3)}</td>
-                <td>{p.gamma.toExponential(2)}</td>
-                <td>{usd.format(p.vega)}</td>
-                <td>{usd.format(p.theta)}</td>
-                <td>{usd.format(p.rho)}</td>
-                <td>{usd.format(p.openInterest)}</td>
+                <td>{sig.format(p.gamma)}</td>
+                <td>{sig.format(p.vega)}</td>
+                <td>{sig.format(p.theta)}</td>
+                <td>{sig.format(p.rho)}</td>
+                <td>{amount.format(p.openInterest)}</td>
               </tr>
             ))}
           </tbody>

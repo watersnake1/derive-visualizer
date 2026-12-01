@@ -2,12 +2,8 @@ import { GREEKS, type Greek, type OptionType } from '../domain/types'
 import { GREEK_LABELS } from './GreeksSurface'
 import type { XMode } from './SurfacePlot'
 
-// Derive lists options for more assets (see public/get_all_currencies); BTC first.
-export const ASSETS = ['BTC'] as const
-export type Asset = (typeof ASSETS)[number]
-
 export interface ControlState {
-  asset: Asset
+  asset: string
   greek: Greek
   side: OptionType
   xMode: XMode
@@ -32,6 +28,8 @@ const MIN_DTES = [0, 1, 3, 7]
 interface Props {
   value: ControlState
   onChange: (next: ControlState) => void
+  /** Currencies with an option market; undefined while loading. */
+  assets: string[] | undefined
 }
 
 function Segmented<T extends string>({
@@ -66,14 +64,14 @@ function Segmented<T extends string>({
   )
 }
 
-export function Controls({ value, onChange }: Props) {
+export function Controls({ value, onChange, assets }: Props) {
   const set = <K extends keyof ControlState>(key: K, v: ControlState[K]) => onChange({ ...value, [key]: v })
   return (
     <div className="controls">
       <label className="field">
         <span className="field-label">Asset</span>
-        <select value={value.asset} onChange={(e) => set('asset', e.target.value as Asset)}>
-          {ASSETS.map((a) => (
+        <select value={value.asset} onChange={(e) => set('asset', e.target.value)} disabled={!assets}>
+          {(assets ?? [value.asset]).map((a) => (
             <option key={a}>{a}</option>
           ))}
         </select>

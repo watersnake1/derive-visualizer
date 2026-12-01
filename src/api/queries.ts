@@ -1,9 +1,10 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { rpc } from './derive'
-import { currencySchema, instrumentsPageSchema, tickersSchema, type Instrument, type Ticker } from './schemas'
+import { currencyListSchema, currencySchema, instrumentsPageSchema, tickersSchema, type Instrument, type Ticker } from './schemas'
 
 const TICKER_REFRESH_MS = 30_000
 const INSTRUMENT_REFRESH_MS = 5 * 60_000
+const CURRENCY_LIST_REFRESH_MS = 60 * 60_000
 
 /** Derive's get_tickers wants expiries as YYYYMMDD (UTC). */
 export function expiryDateKey(expirySeconds: number): string {
@@ -50,7 +51,8 @@ export function useTickers(currency: string, instruments: Instrument[] | undefin
     },
     staleTime: TICKER_REFRESH_MS - 5_000,
     refetchInterval: TICKER_REFRESH_MS,
-    placeholderData: keepPreviousData,
+    // Bridge expiry roll-overs for the same asset, but never show another asset's chain.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === currency ? prev : undefined),
   })
 }
 
@@ -60,5 +62,19 @@ export function useSpot(currency: string) {
     queryFn: ({ signal }) => rpc('get_currency', { currency }, currencySchema, signal),
     staleTime: TICKER_REFRESH_MS - 5_000,
     refetchInterval: TICKER_REFRESH_MS,
+  })
+}
+
+/** Currencies with an option market on Derive, alphabetically. */
+export function useOptionCurrencies() {
+  return useQuery({
+    queryKey: ['currencies'],
+    queryFn: ({ signal }) => rpc('get_all_currencies', {}, currencyListSchema, signal),
+    select: (list) =>
+      list
+        .filter((c) => c.option)
+        .map((c) => c.currency)
+        .sort(),
+    staleTime: CURRENCY_LIST_REFRESH_MS,
   })
 }

@@ -18,13 +18,26 @@ export interface SurfacePlotProps {
   logTime: boolean
   theme: PlotTheme
   label: string
+  /** Decimals for strike in hover labels (see priceDecimals). */
+  strikeDecimals: number
 }
 
 const MONEYNESS_STEPS = 61
 // Plotly's default log ticks label every minor step, which crowds a 3D axis.
 const LOG_DTE_TICKS = [1, 2, 5, 10, 20, 50, 100, 200, 365]
 
-export function SurfacePlot({ points, value, zTitle, zFormat, colorscale, xMode, logTime, theme, label }: SurfacePlotProps) {
+export function SurfacePlot({
+  points,
+  value,
+  zTitle,
+  zFormat,
+  colorscale,
+  xMode,
+  logTime,
+  theme,
+  label,
+  strikeDecimals,
+}: SurfacePlotProps) {
   const data = useMemo<Data[]>(() => {
     const xOf = (p: OptionPoint) => (xMode === 'strike' ? p.strike : Math.log(p.strike / p.forward))
     const samples = points.map((p) => ({ x: xOf(p), y: p.dte, z: value(p) }))
@@ -37,7 +50,48 @@ export function SurfacePlot({ points, value, zTitle, zFormat, colorscale, xMode,
         : undefined
     const grid = buildGrid(samples, xs)
     const allNonPositive = samples.every((s) => s.z <= 0)
-    const xHover = xMode === 'strike' ? 'Strike %{x:,.0f}' : 'ln(K/F) %{x:.3f}'
+    const xHover = xMode === 'strike' ? `Strike %{x:,.${strikeDecimals}~f}` : 'ln(K/F) %{x:.3f}'
+
+    const colorbar = {
+      title: { text: zTitle, side: 'right', font: { color: theme.textSecondary } },
+      thickness: 10,
+      len: 0.6,
+      outlinewidth: 0,
+      tickfont: { color: theme.textSecondary },
+    }
+    const markers = {
+      type: 'scatter3d',
+      mode: 'markers',
+      x: samples.map((s) => s.x),
+      y: samples.map((s) => s.y),
+      z: samples.map((s) => s.z),
+      text: points.map((p) => p.name),
+      marker: { size: 2.5, color: theme.marker, opacity: 0.7 },
+      hovertemplate: `<b>%{text}</b><br>${xHover}<br>DTE %{y:.1f}d<br>${zTitle} %{z:${zFormat}}<extra></extra>`,
+      showlegend: false,
+    } as Data
+
+    // A surface needs at least two expiries; with one, draw that expiry as a colored curve.
+    if (grid.y.length < 2) {
+      const cells = grid.x.flatMap((x, i) => {
+        const z = grid.z[0]![i]
+        return z == null ? [] : [{ x, z }]
+      })
+      const zs = cells.map((c) => c.z)
+      return [
+        {
+          type: 'scatter3d',
+          mode: 'lines',
+          x: cells.map((c) => c.x),
+          y: cells.map(() => grid.y[0]),
+          z: zs,
+          line: { width: 6, color: zs, colorscale, reversescale: allNonPositive, showscale: true, colorbar },
+          hoverinfo: 'skip',
+          showlegend: false,
+        } as Data,
+        markers,
+      ]
+    }
 
     return [
       {
@@ -51,30 +105,14 @@ export function SurfacePlot({ points, value, zTitle, zFormat, colorscale, xMode,
         // Negative-valued greeks (theta, put delta): keep "larger magnitude = stronger color".
         reversescale: allNonPositive,
         opacity: 0.92,
-        colorbar: {
-          title: { text: zTitle, side: 'right', font: { color: theme.textSecondary } },
-          thickness: 10,
-          len: 0.6,
-          outlinewidth: 0,
-          tickfont: { color: theme.textSecondary },
-        },
+        colorbar,
         contours: { z: { show: false, highlight: true, highlightcolor: theme.text, highlightwidth: 1 } },
         lighting: { ambient: 0.85, diffuse: 0.35, specular: 0.05, roughness: 0.9 },
         // @types/plotly.js doesn't model surface's 2D `text`.
       } as unknown as Data,
-      {
-        type: 'scatter3d',
-        mode: 'markers',
-        x: samples.map((s) => s.x),
-        y: samples.map((s) => s.y),
-        z: samples.map((s) => s.z),
-        text: points.map((p) => p.name),
-        marker: { size: 2.5, color: theme.marker, opacity: 0.7 },
-        hovertemplate: `<b>%{text}</b><br>${xHover}<br>DTE %{y:.1f}d<br>${zTitle} %{z:${zFormat}}<extra></extra>`,
-        showlegend: false,
-      } as Data,
+      markers,
     ]
-  }, [points, value, zTitle, zFormat, colorscale, xMode, theme])
+  }, [points, value, zTitle, zFormat, colorscale, xMode, theme, strikeDecimals])
 
   const layout = useMemo<Partial<Layout>>(() => {
     const axis = (title: string) => ({
