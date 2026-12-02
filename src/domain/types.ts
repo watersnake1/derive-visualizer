@@ -22,6 +22,9 @@ export interface OptionPoint {
   /** Discount factor to expiry. */
   df: number
   mark: number
+  /** Best bid / ask prices (0 when the book is empty on that side). */
+  bid: number
+  ask: number
   index: number
   openInterest: number
 }

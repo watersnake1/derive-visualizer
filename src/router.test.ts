@@ -9,4 +9,10 @@ describe('parseHash', () => {
     expect(parseHash('#/vaults/122172')).toEqual({ page: 'vaults', vaultId: 122172 })
     expect(parseHash('#/nope')).toEqual({ page: 'surface' })
   })
+
+  it('routes the pnl analyzer with an optional asset', () => {
+    expect(parseHash('#/pnl')).toEqual({ page: 'pnl', asset: undefined })
+    expect(parseHash('#/pnl/eth')).toEqual({ page: 'pnl', asset: 'ETH' })
+    expect(parseHash('#/pnl/US500')).toEqual({ page: 'pnl', asset: 'US500' })
+  })
 })

@@ -128,13 +128,16 @@ h2 {
 
 .header-stats {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 20px;
+  gap: 6px 20px;
+  min-width: 0;
 }
 .stat {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 10px;
+  gap: 0 10px;
   white-space: nowrap;
 }
 .stat-label {
@@ -210,6 +213,12 @@ select:focus-visible,
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.field select {
+  max-width: 100%;
+  text-overflow: ellipsis;
 }
 .field-label {
   color: var(--text-dim);
@@ -384,6 +393,7 @@ th {
   border-top: 1px solid var(--border);
   font-size: 12px;
   z-index: 5;
+  overflow: hidden;
 }
 .statusbar > span {
   padding: 2px 12px;
@@ -408,7 +418,8 @@ th {
   border-left: 1px solid var(--border);
 }
 @media (max-width: 520px) {
-  .statusbar > span:nth-child(4) {
+  /* Keep mode, the first two items and the update time on phones. */
+  .statusbar > span:nth-child(n + 4):not(.statusbar-right) {
     display: none;
   }
 }
@@ -530,4 +541,38 @@ td.down {
 }
 .table-wrap .caption {
   margin-top: 6px;
+}
+
+/* ── pnl analyzer ───────────────────────────────────── */
+.plot.tall {
+  height: min(80vh, 640px);
+  min-height: 480px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px;
+}
+.chip {
+  padding: 2px 8px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+}
+.field.slider input[type='range'] {
+  width: 160px;
+  accent-color: var(--accent);
+  margin: 4px 0;
+}
+.slider-value {
+  color: var(--accent);
+}
+tr.row-selected td {
+  color: var(--accent);
 }

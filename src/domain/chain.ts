@@ -37,6 +37,8 @@ export function buildChain(
       forward: op.f,
       df: op.df,
       mark: op.m,
+      bid: tk.b,
+      ask: tk.a,
       index: tk.I,
       openInterest: tk.stats.oi,
     })

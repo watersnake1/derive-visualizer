@@ -25,6 +25,21 @@ One Derive vault at a time, chosen from a selector (the vault id is kept in the 
 Vault data is public: `get_vaults`, `get_vault_performance_history`, and `margin_watch` (live
 positions and collateral for any subaccount, vaults included).
 
+## P&L analyzer (`#/pnl/<ASSET>`)
+
+Compares strikes of one expiry for any asset: long or short, calls or puts, entered at the mark or
+across the spread, in USD per contract or % of capital, at a horizon (today, +1/3/7d or expiry)
+with an optional implied-vol shift.
+
+- **Payoff compare**: P&L vs the underlying for up to 8 chosen strikes.
+- **Heatmap**: every strike × underlying price, with the breakeven boundary drawn as a contour.
+- **Scorecard**: premium, breakeven move, risk-neutral probability of profit, theta drag and vega by strike.
+- **Scenario attribution**: value change for a spot move / vol shift / time step, split into
+  delta, gamma, vega and theta terms next to a full Black-76 repricing.
+
+Greeks here are recomputed with Black-76 from Derive's IV and forward (they match Derive's to
+rounding, and stay non-zero on low-priced assets). Fees are not included.
+
 ## Run
 
 ```bash
