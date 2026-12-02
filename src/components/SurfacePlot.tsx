@@ -20,6 +20,8 @@ export interface SurfacePlotProps {
   label: string
   /** Decimals for strike in hover labels (see priceDecimals). */
   strikeDecimals: number
+  /** Extra traces drawn on top (e.g. a vault's positions). */
+  overlay?: Data[]
 }
 
 const MONEYNESS_STEPS = 61
@@ -37,6 +39,7 @@ export function SurfacePlot({
   theme,
   label,
   strikeDecimals,
+  overlay,
 }: SurfacePlotProps) {
   const data = useMemo<Data[]>(() => {
     const xOf = (p: OptionPoint) => (xMode === 'strike' ? p.strike : Math.log(p.strike / p.forward))
@@ -90,6 +93,7 @@ export function SurfacePlot({
           showlegend: false,
         } as Data,
         markers,
+        ...(overlay ?? []),
       ]
     }
 
@@ -111,8 +115,9 @@ export function SurfacePlot({
         // @types/plotly.js doesn't model surface's 2D `text`.
       } as unknown as Data,
       markers,
+      ...(overlay ?? []),
     ]
-  }, [points, value, zTitle, zFormat, colorscale, xMode, theme, strikeDecimals])
+  }, [points, value, zTitle, zFormat, colorscale, xMode, theme, strikeDecimals, overlay])
 
   const layout = useMemo<Partial<Layout>>(() => {
     const axis = (title: string) => ({
@@ -132,6 +137,7 @@ export function SurfacePlot({
       // Keeps the camera where the user left it across data refreshes and control changes.
       uirevision: 'keep',
       hoverlabel: { bgcolor: theme.surface, bordercolor: theme.accent, font: { family: theme.font, color: theme.text } },
+      legend: { x: 0, y: 1, bgcolor: 'rgba(0,0,0,0)', font: { color: theme.textSecondary, size: 11 } },
       scene: {
         xaxis: axis(xMode === 'strike' ? 'strike' : 'ln(K/F)'),
         yaxis: logTime

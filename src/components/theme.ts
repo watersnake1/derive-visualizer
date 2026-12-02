@@ -15,6 +15,9 @@ export interface PlotTheme {
   grid: string
   accent: string
   marker: string
+  /** Long / short positions (validated CVD-safe pair on the dark surface). */
+  long: string
+  short: string
   greekScale: Ramp
   volScale: Ramp
 }
@@ -28,6 +31,8 @@ export const TERMINAL_THEME: PlotTheme = {
   grid: '#163020',
   accent: '#4dff7a',
   marker: '#c4f5cd',
+  long: '#2f9bd6',
+  short: '#d9771f',
   greekScale: ramp(PHOSPHOR),
   volScale: ramp(AMBER),
 }

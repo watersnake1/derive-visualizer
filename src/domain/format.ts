@@ -14,3 +14,16 @@ export function formatPrice(value: number, decimals: number, currency = false): 
     maximumFractionDigits: decimals,
   }).format(value)
 }
+
+/** USD amounts of any size: whole dollars from $1,000, cents above $1, 3 significant digits below. */
+export function formatUsd(value: number, signed = false): string {
+  const abs = Math.abs(value)
+  const digits =
+    abs >= 1000 ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : abs >= 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumSignificantDigits: 3 }
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    ...digits,
+    signDisplay: signed ? 'exceptZero' : 'auto',
+  }).format(value)
+}

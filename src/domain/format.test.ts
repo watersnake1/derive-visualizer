@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatPrice, priceDecimals } from './format'
+import { formatPrice, formatUsd, priceDecimals } from './format'
 
 describe('priceDecimals', () => {
   it('scales with price magnitude', () => {
@@ -17,5 +17,14 @@ describe('formatPrice', () => {
     expect(formatPrice(60744.3, 0, true)).toBe('$60,744')
     expect(formatPrice(0.0029075, 6, true)).toBe('$0.002908')
     expect(formatPrice(0.0015, 6)).toBe('0.0015')
+  })
+})
+
+describe('formatUsd', () => {
+  it('picks precision by magnitude and can sign', () => {
+    expect(formatUsd(12345.6)).toBe('$12,346')
+    expect(formatUsd(-34.567)).toBe('-$34.57')
+    expect(formatUsd(0.0012345)).toBe('$0.00123')
+    expect(formatUsd(5, true)).toBe('+$5.00')
   })
 })

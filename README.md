@@ -10,6 +10,21 @@ Every asset with an option market on Derive is available from the asset picker (
 XRP, ZEC, NVDA, US100, US500, XAUT, WTI and others); the list comes from `get_all_currencies` at runtime,
 so newly listed assets appear automatically.
 
+## Vaults page (`#/vaults`)
+
+One Derive vault at a time, chosen from a selector (the vault id is kept in the URL):
+
+- **P&L profile**: vault P&L vs the underlying's price today and at a chosen option expiry, with
+  breakevens, spot and the ±1σ expected move. Options are repriced with Black-76 at their live
+  implied vol; perps and spot collateral move linearly.
+- **Position map**: the vault's options by strike × days to expiry (2D), and the same positions
+  placed on the live OTM vol surface (3D). Blue = long, orange = short, size = notional.
+- **Risk ladder + greek tiles**: net delta / gamma / vega / theta in USD, by expiry and in total.
+- **Share price history** against the high-water mark, and a table of every position.
+
+Vault data is public: `get_vaults`, `get_vault_performance_history`, and `margin_watch` (live
+positions and collateral for any subaccount, vaults included).
+
 ## Run
 
 ```bash

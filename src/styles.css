@@ -12,6 +12,8 @@
   --accent: #4dff7a;
   --amber: #ffb000;
   --red: #ff5f56;
+  --long: #2f9bd6;
+  --short: #d9771f;
   --glow: 0 0 6px rgba(77, 255, 122, 0.35);
   font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 13px;
@@ -409,4 +411,123 @@ th {
   .statusbar > span:nth-child(4) {
     display: none;
   }
+}
+
+/* ── page tabs ──────────────────────────────────────── */
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin-right: auto;
+  margin-left: 16px;
+}
+.tabs a {
+  padding: 0 8px;
+  color: var(--text-dim);
+  text-decoration: none;
+}
+.tabs a:hover {
+  color: var(--accent);
+}
+.tabs a.active {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+}
+.tabs a:focus-visible {
+  outline: 1px dashed var(--accent);
+  outline-offset: 1px;
+}
+@media (max-width: 520px) {
+  .titlebar-meta {
+    display: none;
+  }
+}
+
+/* ── vault page ─────────────────────────────────────── */
+.plot.short {
+  height: min(48vh, 420px);
+  min-height: 300px;
+}
+.panel.wide {
+  grid-column: 1 / -1;
+}
+.pane-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 16px;
+}
+.pane-sub {
+  padding: 6px 10px 0;
+}
+.badge {
+  margin-left: 10px;
+  padding: 0 6px;
+  border: 1px solid var(--border-bright);
+  color: var(--text-dim);
+  font-size: 11px;
+  text-shadow: none;
+}
+.badge-warn {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.kv {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 20px;
+  margin: 0;
+  padding: 10px 12px;
+}
+.kv div {
+  display: flex;
+  flex-direction: column;
+}
+.kv dt {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.kv dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  border-top: 1px solid var(--border);
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  border-right: 1px solid var(--border);
+}
+.tile:last-child {
+  border-right: 0;
+}
+.tile-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--accent);
+  text-shadow: var(--glow);
+  font-variant-numeric: tabular-nums;
+}
+.tile-sub {
+  font-size: 12px;
+}
+td.long {
+  color: var(--long);
+}
+td.short {
+  color: var(--short);
+}
+td.up {
+  color: var(--accent);
+}
+td.down {
+  color: var(--red);
+}
+.table-wrap .caption {
+  margin-top: 6px;
 }

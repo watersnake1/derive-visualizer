@@ -19,6 +19,8 @@ export interface OptionPoint {
   bidIv: number
   askIv: number
   forward: number
+  /** Discount factor to expiry. */
+  df: number
   mark: number
   index: number
   openInterest: number

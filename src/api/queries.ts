@@ -26,9 +26,10 @@ async function fetchInstruments(currency: string, signal: AbortSignal): Promise<
   return instruments.filter((i) => i.is_active && i.option_details)
 }
 
-export function useInstruments(currency: string) {
+export function useInstruments(currency: string, enabled = true) {
   return useQuery({
     queryKey: ['instruments', currency],
+    enabled,
     queryFn: ({ signal }) => fetchInstruments(currency, signal),
     staleTime: INSTRUMENT_REFRESH_MS,
     refetchInterval: INSTRUMENT_REFRESH_MS,
@@ -56,9 +57,10 @@ export function useTickers(currency: string, instruments: Instrument[] | undefin
   })
 }
 
-export function useSpot(currency: string) {
+export function useSpot(currency: string, enabled = true) {
   return useQuery({
     queryKey: ['currency', currency],
+    enabled,
     queryFn: ({ signal }) => rpc('get_currency', { currency }, currencySchema, signal),
     staleTime: TICKER_REFRESH_MS - 5_000,
     refetchInterval: TICKER_REFRESH_MS,

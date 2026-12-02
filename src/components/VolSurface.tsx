@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { otmPoints } from '../domain/chain'
 import type { OptionPoint } from '../domain/types'
+import type { Data } from 'plotly.js'
 import { SurfacePlot, type XMode } from './SurfacePlot'
 import type { PlotTheme } from './theme'
 
@@ -12,9 +13,11 @@ interface Props {
   logTime: boolean
   theme: PlotTheme
   strikeDecimals: number
+  overlay?: Data[]
+  label?: string
 }
 
-export function VolSurface({ points, xMode, logTime, theme, strikeDecimals }: Props) {
+export function VolSurface({ points, xMode, logTime, theme, strikeDecimals, overlay, label }: Props) {
   const otm = useMemo(() => otmPoints(points), [points])
   return (
     <SurfacePlot
@@ -27,7 +30,8 @@ export function VolSurface({ points, xMode, logTime, theme, strikeDecimals }: Pr
       logTime={logTime}
       theme={theme}
       strikeDecimals={strikeDecimals}
-      label="Implied volatility surface (out-of-the-money options) by strike and days to expiry"
+      overlay={overlay}
+      label={label ?? "Implied volatility surface (out-of-the-money options) by strike and days to expiry"}
     />
   )
 }

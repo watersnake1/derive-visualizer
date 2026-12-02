@@ -31,20 +31,22 @@ interface Props {
   assets: string[] | undefined
 }
 
-function Segmented<T extends string>({
+export function Segmented<T extends string>({
   label,
   options,
   value,
   onChange,
+  hideLabel = false,
 }: {
   label: string
   options: { value: T; label: string }[]
   value: T
   onChange: (v: T) => void
+  hideLabel?: boolean
 }) {
   return (
     <div className="field">
-      <span className="field-label">{label}</span>
+      {!hideLabel && <span className="field-label">{label}</span>}
       <div className="segmented" role="radiogroup" aria-label={label}>
         {options.map((o) => (
           <button

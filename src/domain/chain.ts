@@ -35,6 +35,7 @@ export function buildChain(
       bidIv: op.bi,
       askIv: op.ai,
       forward: op.f,
+      df: op.df,
       mark: op.m,
       index: tk.I,
       openInterest: tk.stats.oi,
