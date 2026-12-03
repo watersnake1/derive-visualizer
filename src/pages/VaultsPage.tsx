@@ -4,7 +4,7 @@ import type { Vault } from '../api/schemas'
 import { useChain } from '../api/useChain'
 import { useVaultMargin, useVaultPerformance, useVaults, type PerformanceResolution } from '../api/vaults'
 import { filterChain } from '../domain/chain'
-import { expiryFlag, expiryLabel } from '../domain/instrument'
+import { expiryLabel } from '../domain/instrument'
 import { formatPrice, formatUsd, priceDecimals } from '../domain/format'
 import type { PayoffModel } from '../domain/payoff'
 import type { OptionPoint } from '../domain/types'
@@ -42,7 +42,7 @@ export function VaultsPage({ route }: { route: Route & { page: 'vaults' } }) {
   if (!vault) {
     return (
       <div className="app">
-        <TerminalHeader route={route} program="./vault" flags={[]} />
+        <TerminalHeader route={route} />
         {vaults.error ? (
           <div className="banner" role="alert">
             <span className="err-tag">ERR</span> could not load vaults: {vaults.error.message}
@@ -142,11 +142,6 @@ function VaultView({ route, vault, vaults }: { route: Route; vault: Vault; vault
   const fees = vault.protocol.config
   const curatorStake = vault.protocol.total_shares ? vault.curator_shares / vault.protocol.total_shares : 0
 
-  const flags = [
-    `--vault ${id}`,
-    currency ? `--ccy ${currency}` : '',
-    horizon ? `--horizon ${expiryFlag(horizon)}` : '',
-  ].filter(Boolean)
 
   const waiting = (msg: string) => (
     <div className="plot short placeholder">
@@ -161,8 +156,6 @@ function VaultView({ route, vault, vaults }: { route: Route; vault: Vault; vault
     <div className="app">
       <TerminalHeader
         route={route}
-        program="./vault"
-        flags={flags}
         stats={
           <div className="stat">
             <span className="stat-label">NAV</span>

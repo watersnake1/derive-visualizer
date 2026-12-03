@@ -1,12 +1,9 @@
-import { Fragment, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import { hrefs, type Route } from '../router'
 
 interface Props {
   route: Route
-  /** Command shown in the prompt, e.g. "./surface". */
-  program: string
-  flags: string[]
   stats?: ReactNode
 }
 
@@ -18,7 +15,7 @@ const PAGES = [
   { page: 'flow', label: 'flow', href: hrefs.asset('flow') },
 ] as const
 
-export function TerminalHeader({ route, program, flags, stats }: Props) {
+export function TerminalHeader({ route, stats }: Props) {
   const queryClient = useQueryClient()
   const fetching = useIsFetching() > 0
   return (
@@ -39,18 +36,7 @@ export function TerminalHeader({ route, program, flags, stats }: Props) {
         </nav>
         <span className="dim titlebar-meta">api.derive.xyz/v3</span>
       </div>
-      <div className="prompt-row">
-        <p className="prompt">
-          <span className="prompt-user">user@derive</span>:<span className="prompt-path">~</span>
-          <span className="prompt-sign">$</span> {program}{' '}
-          {flags.map((flag) => (
-            // Each flag wraps as a unit; browsers otherwise break after the leading "--".
-            <Fragment key={flag}>
-              <span className="flag">{flag}</span>{' '}
-            </Fragment>
-          ))}
-          <span className="cursor" aria-hidden="true" />
-        </p>
+      <div className="header-row">
         <div className="header-stats">
           {stats}
           <button type="button" className="refresh" onClick={() => queryClient.invalidateQueries()} disabled={fetching}>

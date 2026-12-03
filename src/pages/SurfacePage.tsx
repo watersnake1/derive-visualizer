@@ -39,15 +39,6 @@ export function SurfacePage({ route }: { route: Route }) {
   const greekRoundsToZero = sidePoints.length > 0 && sidePoints.every((p) => p[greek] === 0)
   const sideName = side === 'C' ? 'call' : 'put'
 
-  const flags = [
-    `--asset ${asset}`,
-    `--greek ${greek}`,
-    `--side ${sideName}`,
-    `--x ${controls.xMode === 'strike' ? 'strike' : 'ln(K/F)'}`,
-    `--strikes ±${controls.strikeRange * 100}%`,
-    `--min-dte ${controls.minDte}`,
-    controls.logTime ? '--log-time' : '',
-  ].filter(Boolean)
 
   const placeholder = (
     <div className="plot placeholder">
@@ -62,8 +53,6 @@ export function SurfacePage({ route }: { route: Route }) {
     <div className="app">
       <TerminalHeader
         route={route}
-        program="./surface"
-        flags={flags}
         stats={
           spotPrice !== undefined && (
             <div className="stat">

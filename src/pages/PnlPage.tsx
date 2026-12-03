@@ -18,7 +18,7 @@ import {
   type Units,
 } from '../domain/strikePnl'
 import type { OptionPoint, OptionType } from '../domain/types'
-import { expiryFlag, expiryLabel } from '../domain/instrument'
+import { expiryLabel } from '../domain/instrument'
 import { Segmented } from '../components/Controls'
 import { StatusBar } from '../components/StatusBar'
 import { TerminalHeader } from '../components/TerminalHeader'
@@ -173,16 +173,6 @@ function PnlView({ route, asset }: { route: Route; asset: string }) {
     [selectedPoints, dir, market, spotMovePct, volShift, horizon.days, entry, units, decimals],
   )
 
-  const flags = [
-    `--asset ${asset}`,
-    expiry ? `--expiry ${expiryFlag(expiry)}` : '',
-    `--side ${side === 'C' ? 'call' : 'put'}`,
-    `--dir ${dir}`,
-    `--entry ${entry}`,
-    `--units ${units}`,
-    `--horizon ${horizon.label}`,
-    `--vol-shift ${volShift >= 0 ? '+' : ''}${volShift}`,
-  ].filter(Boolean)
 
   const placeholder = (msg: string, tall = false) => (
     <div className={`plot ${tall ? 'tall' : 'short'} placeholder`}>
@@ -199,8 +189,6 @@ function PnlView({ route, asset }: { route: Route; asset: string }) {
     <div className="app">
       <TerminalHeader
         route={route}
-        program="./pnl"
-        flags={flags}
         stats={
           spot !== undefined && (
             <div className="stat">

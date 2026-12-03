@@ -3,7 +3,7 @@ import { useOptionTrades } from '../api/market'
 import { useOptionCurrencies } from '../api/queries'
 import { useChain } from '../api/useChain'
 import { enrichTrades, flowByExpiry, flowByStrike, summarize, type FlowTrade, type Venue } from '../domain/flow'
-import { expiryFlag, expiryLabel } from '../domain/instrument'
+import { expiryLabel } from '../domain/instrument'
 import type { OptionType } from '../domain/types'
 import { Segmented } from '../components/Controls'
 import { StatusBar } from '../components/StatusBar'
@@ -65,14 +65,6 @@ function FlowView({ route, asset }: { route: Route; asset: string }) {
 
   const error = chainError ?? trades.error
   const loading = !trades.data && !error
-  const flags = [
-    `--asset ${asset}`,
-    `--window ${windowKey}`,
-    type !== 'all' ? `--type ${type === 'C' ? 'call' : 'put'}` : '',
-    venue !== 'all' ? `--venue ${venue}` : '',
-    minPremium > 0 ? `--min-premium ${minPremium}` : '',
-    expiry !== 'all' ? `--expiry ${expiryFlag(expiry)}` : '',
-  ].filter(Boolean)
 
   const placeholder = (msg: string) => (
     <div className="plot short placeholder">
@@ -86,7 +78,7 @@ function FlowView({ route, asset }: { route: Route; asset: string }) {
 
   return (
     <div className="app">
-      <TerminalHeader route={route} program="./flow" flags={flags} />
+      <TerminalHeader route={route} />
 
       <div className="controls">
         <label className="field">

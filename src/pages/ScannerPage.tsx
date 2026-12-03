@@ -82,12 +82,6 @@ function ScannerView({ route, asset }: { route: Route; asset: string }) {
   const loading = (chain.length === 0 || !svi.data) && !error
   const decimals = priceDecimals(selectedSvi?.fwd ?? chain[0]?.index ?? 0)
 
-  const flags = [
-    `--asset ${asset}`,
-    expiry ? `--expiry ${expiryFlag(expiry)}` : '',
-    `--metric ${metric}`,
-    Number.isFinite(maxSpread) ? `--max-spread ${maxSpread}` : '',
-  ].filter(Boolean)
   const placeholder = (msg: string) => (
     <div className="plot short placeholder">
       <span>
@@ -102,8 +96,6 @@ function ScannerView({ route, asset }: { route: Route; asset: string }) {
     <div className="app">
       <TerminalHeader
         route={route}
-        program="./scan"
-        flags={flags}
         stats={
           selectedSvi && (
             <div className="stat">

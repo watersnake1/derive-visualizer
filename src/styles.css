@@ -79,28 +79,10 @@ h2 {
   text-shadow: var(--glow);
   font-weight: 700;
 }
-.prompt-row {
+.header-row {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px 24px;
-  padding: 10px 12px;
-}
-.prompt {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: break-word;
-}
-.flag {
-  white-space: nowrap;
-}
-.prompt-user {
-  color: var(--accent);
-  text-shadow: var(--glow);
-}
-.prompt-path {
-  color: var(--amber);
+  justify-content: flex-end;
+  padding: 8px 12px;
 }
 .prompt-sign {
   color: var(--text-dim);
