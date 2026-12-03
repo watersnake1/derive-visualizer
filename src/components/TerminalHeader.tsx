@@ -13,7 +13,9 @@ interface Props {
 const PAGES = [
   { page: 'surface', label: 'surface', href: hrefs.surface },
   { page: 'vaults', label: 'vaults', href: hrefs.vaults() },
-  { page: 'pnl', label: 'pnl', href: hrefs.pnl() },
+  { page: 'pnl', label: 'pnl', href: hrefs.asset('pnl') },
+  { page: 'scanner', label: 'scanner', href: hrefs.asset('scanner') },
+  { page: 'flow', label: 'flow', href: hrefs.asset('flow') },
 ] as const
 
 export function TerminalHeader({ route, program, flags, stats }: Props) {

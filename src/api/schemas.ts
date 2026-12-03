@@ -144,3 +144,46 @@ export const marginWatchSchema = z.object({
   collaterals: z.array(marginCollateralSchema),
 })
 export type MarginWatch = z.infer<typeof marginWatchSchema>
+
+// ── vol model & trade tape ─────────────────────────────
+
+/** public/get_latest_signed_feeds → vol_data: Derive's SVI fit per expiry (signatures omitted). */
+export const sviFeedSchema = z.object({
+  expiry: z.number(),
+  timestamp: z.number(),
+  confidence: num,
+  vol_data: z.object({
+    SVI_a: num,
+    SVI_b: num,
+    SVI_rho: num,
+    SVI_m: num,
+    SVI_sigma: num,
+    SVI_fwd: num,
+    SVI_refTau: num,
+  }),
+})
+export type SviFeed = z.infer<typeof sviFeedSchema>
+
+export const signedFeedsSchema = z.object({
+  vol_data: z.record(z.string(), z.record(z.string(), sviFeedSchema)),
+})
+
+export const tradeSchema = z.object({
+  trade_id: z.string(),
+  instrument_name: z.string(),
+  timestamp: z.number(), // ms
+  trade_price: num,
+  trade_amount: num,
+  mark_price: num,
+  index_price: num,
+  direction: z.enum(['buy', 'sell']),
+  liquidity_role: z.string(),
+  rfq_id: z.string().nullish(),
+  block_trade_id: z.string().nullish(),
+})
+export type Trade = z.infer<typeof tradeSchema>
+
+export const tradesPageSchema = z.object({
+  trades: z.array(tradeSchema),
+  pagination: z.object({ num_pages: z.number(), count: z.number() }),
+})

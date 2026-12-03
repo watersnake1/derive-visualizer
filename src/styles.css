@@ -66,6 +66,7 @@ h2 {
 }
 .titlebar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
   padding: 2px 10px;
@@ -427,6 +428,7 @@ th {
 /* ── page tabs ──────────────────────────────────────── */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   margin-right: auto;
   margin-left: 16px;
@@ -575,4 +577,18 @@ td.down {
 }
 tr.row-selected td {
   color: var(--accent);
+}
+
+/* ── scanner / flow ─────────────────────────────────── */
+.banner-warn {
+  border-color: var(--amber);
+  background: rgba(255, 176, 0, 0.05);
+}
+tr.group-row td {
+  padding-top: 8px;
+  color: var(--amber);
+  text-align: left;
+}
+tr.clickable {
+  cursor: pointer;
 }

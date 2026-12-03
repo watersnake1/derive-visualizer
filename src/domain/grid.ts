@@ -65,3 +65,18 @@ export function linspace(start: number, end: number, n: number): number[] {
   const step = (end - start) / (n - 1)
   return Array.from({ length: n }, (_, i) => start + i * step)
 }
+
+/**
+ * Range covering the central `coverage` share of values (e.g. 0.96 drops the top and bottom 2%),
+ * padded by `pad` of its width, so a few outliers don't squash the rest of a chart.
+ */
+export function robustRange(values: number[], coverage = 0.96, pad = 0.08): [number, number] | undefined {
+  const v = values.filter(Number.isFinite).sort((a, b) => a - b)
+  if (v.length === 0) return undefined
+  const tail = (1 - coverage) / 2
+  const at = (q: number) => v[Math.min(v.length - 1, Math.max(0, Math.round(q * (v.length - 1))))]!
+  const lo = at(tail)
+  const hi = at(1 - tail)
+  const width = hi - lo || Math.abs(hi) * 0.1 || 1
+  return [lo - width * pad, hi + width * pad]
+}

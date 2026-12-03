@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildGrid, linspace } from './grid'
+import { buildGrid, linspace, robustRange } from './grid'
 
 describe('buildGrid', () => {
   const points = [
@@ -35,6 +35,16 @@ describe('buildGrid', () => {
 
   it('handles single-point rows', () => {
     expect(buildGrid([{ x: 5, y: 1, z: 9 }], [4, 5, 6]).z).toEqual([[null, 9, null]])
+  })
+})
+
+describe('robustRange', () => {
+  it('ignores outliers beyond the coverage band and pads the rest', () => {
+    const values = [...Array.from({ length: 98 }, (_, i) => 50 + i * 0.1), 1000, -1000]
+    const [lo, hi] = robustRange(values, 0.96, 0)!
+    expect(lo).toBeGreaterThanOrEqual(50)
+    expect(hi).toBeLessThan(60)
+    expect(robustRange([])).toBeUndefined()
   })
 })
 

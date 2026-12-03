@@ -1,4 +1,5 @@
 import type { MarginWatch } from '../api/schemas'
+import { expiryLabel, parseOptionName } from './instrument'
 import type { OptionType } from './types'
 
 /** `spot` is collateral; Derive reports it with no cost basis, so it has no meaningful uPnL. */
@@ -23,22 +24,6 @@ export interface Holding {
   vega: number
   theta: number
   option?: { strike: number; expiry: number; type: OptionType }
-}
-
-// Derive options expire at 08:00 UTC on the date in the instrument name.
-const EXPIRY_HOUR_UTC = 8
-
-/** Parse "XRP-20261204-1_02-C" → currency, expiry (unix s), strike 1.02, call. */
-export function parseOptionName(name: string) {
-  const m = /^([A-Z0-9]+)-(\d{4})(\d{2})(\d{2})-([\d_]+)-([CP])$/.exec(name)
-  if (!m) return null
-  const [, currency, y, mo, d, strike, type] = m
-  return {
-    currency: currency!,
-    expiry: Date.UTC(Number(y), Number(mo) - 1, Number(d), EXPIRY_HOUR_UTC) / 1000,
-    strike: Number(strike!.replace('_', '.')),
-    type: type as OptionType,
-  }
 }
 
 export function holdingsFromMargin(margin: MarginWatch): Holding[] {
@@ -145,8 +130,4 @@ export function riskLadder(holdings: Holding[], currency: string, metric: Ladder
     .map(([expiry, value]) => ({ label: expiryLabel(expiry), expiry, value }))
   if (metric === 'delta' && linear !== 0) buckets.push({ label: 'perp+spot', value: linear })
   return buckets
-}
-
-export function expiryLabel(expirySec: number): string {
-  return new Date(expirySec * 1000).toLocaleDateString('en-US', { month: 'short', day: '2-digit', timeZone: 'UTC' })
 }

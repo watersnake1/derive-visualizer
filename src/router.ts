@@ -1,19 +1,21 @@
 import { useMemo, useSyncExternalStore } from 'react'
 
-export type Route = { page: 'surface' } | { page: 'vaults'; vaultId?: number } | { page: 'pnl'; asset?: string }
+export type AssetPage = 'pnl' | 'scanner' | 'flow'
+
+export type Route = { page: 'surface' } | { page: 'vaults'; vaultId?: number } | { page: AssetPage; asset?: string }
 
 export function parseHash(hash: string): Route {
   const m = /^#\/vaults(?:\/(\d+))?\/?$/.exec(hash)
   if (m) return { page: 'vaults', vaultId: m[1] ? Number(m[1]) : undefined }
-  const p = /^#\/pnl(?:\/([A-Za-z0-9]+))?\/?$/.exec(hash)
-  if (p) return { page: 'pnl', asset: p[1]?.toUpperCase() }
+  const p = /^#\/(pnl|scanner|flow)(?:\/([A-Za-z0-9]+))?\/?$/.exec(hash)
+  if (p) return { page: p[1] as AssetPage, asset: p[2]?.toUpperCase() }
   return { page: 'surface' }
 }
 
 export const hrefs = {
   surface: '#/',
   vaults: (id?: number) => (id === undefined ? '#/vaults' : `#/vaults/${id}`),
-  pnl: (asset?: string) => (asset === undefined ? '#/pnl' : `#/pnl/${asset}`),
+  asset: (page: AssetPage, asset?: string) => (asset === undefined ? `#/${page}` : `#/${page}/${asset}`),
 }
 
 function subscribe(cb: () => void) {

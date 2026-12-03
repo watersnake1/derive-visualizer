@@ -14,5 +14,7 @@ describe('parseHash', () => {
     expect(parseHash('#/pnl')).toEqual({ page: 'pnl', asset: undefined })
     expect(parseHash('#/pnl/eth')).toEqual({ page: 'pnl', asset: 'ETH' })
     expect(parseHash('#/pnl/US500')).toEqual({ page: 'pnl', asset: 'US500' })
+    expect(parseHash('#/scanner/btc')).toEqual({ page: 'scanner', asset: 'BTC' })
+    expect(parseHash('#/flow')).toEqual({ page: 'flow', asset: undefined })
   })
 })

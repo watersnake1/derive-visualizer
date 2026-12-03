@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { marginWatchSchema } from '../api/schemas'
 import marginJson from '../__fixtures__/margin-watch-117554.json'
-import { exposureCurrencies, greekTotals, holdingsFromMargin, parseOptionName, riskLadder } from './vault'
+import { parseOptionName } from './instrument'
+import { exposureCurrencies, greekTotals, holdingsFromMargin, riskLadder } from './vault'
 
 const holdings = holdingsFromMargin(marginWatchSchema.parse(marginJson))
 

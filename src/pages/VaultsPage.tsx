@@ -4,12 +4,12 @@ import type { Vault } from '../api/schemas'
 import { useChain } from '../api/useChain'
 import { useVaultMargin, useVaultPerformance, useVaults, type PerformanceResolution } from '../api/vaults'
 import { filterChain } from '../domain/chain'
+import { expiryFlag, expiryLabel } from '../domain/instrument'
 import { formatPrice, formatUsd, priceDecimals } from '../domain/format'
 import type { PayoffModel } from '../domain/payoff'
 import type { OptionPoint } from '../domain/types'
 import {
   exposureCurrencies,
-  expiryLabel,
   greekTotals,
   holdingsFromMargin,
   riskLadder,
@@ -145,7 +145,7 @@ function VaultView({ route, vault, vaults }: { route: Route; vault: Vault; vault
   const flags = [
     `--vault ${id}`,
     currency ? `--ccy ${currency}` : '',
-    horizon ? `--horizon ${expiryLabel(horizon).toLowerCase().replace(' ', '')}` : '',
+    horizon ? `--horizon ${expiryFlag(horizon)}` : '',
   ].filter(Boolean)
 
   const waiting = (msg: string) => (

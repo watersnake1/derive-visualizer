@@ -18,7 +18,7 @@ import {
   type Units,
 } from '../domain/strikePnl'
 import type { OptionPoint, OptionType } from '../domain/types'
-import { expiryLabel } from '../domain/vault'
+import { expiryFlag, expiryLabel } from '../domain/instrument'
 import { Segmented } from '../components/Controls'
 import { StatusBar } from '../components/StatusBar'
 import { TerminalHeader } from '../components/TerminalHeader'
@@ -175,7 +175,7 @@ function PnlView({ route, asset }: { route: Route; asset: string }) {
 
   const flags = [
     `--asset ${asset}`,
-    expiry ? `--expiry ${expiryLabel(expiry).toLowerCase().replace(' ', '')}` : '',
+    expiry ? `--expiry ${expiryFlag(expiry)}` : '',
     `--side ${side === 'C' ? 'call' : 'put'}`,
     `--dir ${dir}`,
     `--entry ${entry}`,
@@ -217,7 +217,7 @@ function PnlView({ route, asset }: { route: Route; asset: string }) {
       <div className="controls">
         <label className="field">
           <span className="field-label">--asset</span>
-          <select value={asset} onChange={(e) => (window.location.hash = hrefs.pnl(e.target.value))} disabled={!currencies.data}>
+          <select value={asset} onChange={(e) => (window.location.hash = hrefs.asset('pnl', e.target.value))} disabled={!currencies.data}>
             {(currencies.data ?? [asset]).map((a) => (
               <option key={a}>{a}</option>
             ))}

@@ -40,6 +40,25 @@ with an optional implied-vol shift.
 Greeks here are recomputed with Black-76 from Derive's IV and forward (they match Derive's to
 rounding, and stay non-zero on low-priced assets). Fees are not included.
 
+## Rich/cheap scanner (`#/scanner/<ASSET>`)
+
+Derive publishes its vol model: a raw-SVI fit per expiry (`public/get_latest_signed_feeds`), which is
+exactly what its mark IVs come from (except capped far wings). The scanner compares live quotes and
+trades against that model:
+
+- **Smile**: SVI curve vs bid–ask ranges, mids (coloured rich → cheap), marks and the last 24h of trades.
+- **Rich/cheap map**: every OTM option by log-moneyness × expiry, coloured by mid − model, bid − model
+  (sell edge) or model − ask (buy edge), limited to quotes tighter than `--max-spread`.
+- **Term structure**: ATM vol and skew per expiry from the fits.
+- **Ranked table**: most and least rich, with the gap in vol points and $ per contract.
+
+## Options flow (`#/flow/<ASSET>`)
+
+The public trade tape (`public/get_trade_history`), deduplicated to the taker side, over 1h–7d:
+summary tiles (premium bought/sold, put/call, net delta and vega), a strike × time bubble timeline
+with the index, premium by strike for calls and puts, net premium and vega by expiry, implied vol
+paid vs mark at the moment of each trade (order book vs RFQ), and the tape itself. Wallets are not shown.
+
 ## Run
 
 ```bash

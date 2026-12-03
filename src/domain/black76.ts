@@ -26,3 +26,22 @@ export function black76(type: OptionType, forward: number, strike: number, years
     ? df * (forward * normCdf(d1) - strike * normCdf(d2))
     : df * (strike * normCdf(-d2) - forward * normCdf(-d1))
 }
+
+/**
+ * Implied vol that reproduces `price` under Black-76, by bisection. Undefined when the price is
+ * outside the no-arbitrage bounds (below discounted intrinsic or above the discounted forward/strike).
+ */
+export function impliedVol(type: OptionType, forward: number, strike: number, years: number, df: number, price: number): number | undefined {
+  if (years <= 0 || price <= 0) return undefined
+  const lower = df * intrinsic(type, forward, strike)
+  const upper = df * (type === 'C' ? forward : strike)
+  if (price <= lower || price >= upper) return undefined
+  let lo = 1e-4
+  let hi = 10
+  for (let i = 0; i < 80; i++) {
+    const mid = (lo + hi) / 2
+    if (black76(type, forward, strike, years, mid, df) > price) hi = mid
+    else lo = mid
+  }
+  return (lo + hi) / 2
+}
