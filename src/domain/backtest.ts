@@ -1,4 +1,5 @@
 import { black76, normCdf } from './black76'
+import { BASE_FEE, FEE_CAP, TAKER_RATE } from './fees'
 import { dayKey, plausibleShape, type AssetHistory, type SurfacePoint } from './history'
 import { harFit, harPredict, realizedVol, zscore, type HarModel } from './signals'
 import { THRESHOLDS, type SleeveId } from './sleeves'
@@ -162,14 +163,7 @@ function legGreeks(day: Day, leg: SimLeg, t: number) {
   }
 }
 
-/**
- * Derive's fee schedule (identical across these assets): a $0.50 base fee per order plus, per contract,
- * the smaller of 0.03% of spot and 12.5% of the option price. The backtest works per unit, so the base
- * fee is spread over a reference order of $10,000 notional.
- */
-export const BASE_FEE = 0.5
-export const TAKER_RATE = 0.0003
-export const FEE_CAP = 0.125
+/** The backtest works per unit, so the per-order base fee is spread over a reference order of $10,000 notional. */
 export const REFERENCE_ORDER_USD = 10_000
 export const feePerContract = (spot: number, price: number) => Math.min(TAKER_RATE * spot, FEE_CAP * price) + (BASE_FEE * spot) / REFERENCE_ORDER_USD
 

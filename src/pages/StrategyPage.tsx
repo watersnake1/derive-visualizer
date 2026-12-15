@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react'
+import { usePaperBook } from '../api/paperBook'
 import { useHistoryIndex, useStrategyData } from '../api/strategy'
+import { openFromProposal } from '../domain/paper'
 import { computeSignals, returnCorrelation, type AssetSignals } from '../domain/signals'
 import { DEFAULT_SETTINGS, proposalsFor, relativeValue, RV_PAIRS, SLEEVE_INFO, type AssetContext, type Proposal, type StrategySettings } from '../domain/sleeves'
 import { StatusBar } from '../components/StatusBar'
 import { TerminalHeader } from '../components/TerminalHeader'
 import { BacktestPanel } from '../components/strategy/BacktestPanel'
+import { PaperPanel } from '../components/strategy/PaperPanel'
 import { ProposalView } from '../components/strategy/ProposalView'
 import { SignalHeatmap } from '../components/strategy/SignalHeatmap'
 import { SleeveMatrix } from '../components/strategy/SleeveMatrix'
@@ -61,6 +64,12 @@ export function StrategyPage({ route }: { route: Route }) {
   )
 
   const histories = useMemo(() => live.data.flatMap((d) => d.history ?? []), [live.data])
+  const [book, updateBook] = usePaperBook()
+  const quotes = useMemo(() => new Map(live.data.flatMap((d) => d.chain.map((p) => [p.name, p] as const))), [live.data])
+  const spots = useMemo(
+    () => new Map(live.data.flatMap((d) => { const s = d.chain[0]?.index ?? d.history?.spot.c.at(-1); return s === undefined ? [] : [[d.asset, s] as const] })),
+    [live.data],
+  )
   const all = [...proposals, ...pairs]
   const triggered = all.filter((p) => p.triggered)
   const fallback = (selectedAsset && (all.find((p) => p.assets.includes(selectedAsset) && p.triggered) ?? all.find((p) => p.assets.includes(selectedAsset)))) || triggered[0] || all[0]
@@ -135,7 +144,14 @@ export function StrategyPage({ route }: { route: Route }) {
           </h2>
           <p className="caption"># fills at the live bid/ask · greeks per unit · stress is an instant shock</p>
         </div>
-        {selected ? <ProposalView p={selected} theme={theme} /> : <div className="plot short placeholder"><span>{'> no candidate trades yet'}<span className="cursor" aria-hidden="true" /></span></div>}
+        {selected ? (
+          <ProposalView
+            key={selected.id}
+            p={selected}
+            theme={theme}
+            onPaperTrade={(units) => updateBook((b) => ({ ...b, positions: [...b.positions, openFromProposal(selected, units, Date.now())] }))}
+          />
+        ) : <div className="plot short placeholder"><span>{'> no candidate trades yet'}<span className="cursor" aria-hidden="true" /></span></div>}
       </section>
 
       <section className="panel">
@@ -146,6 +162,16 @@ export function StrategyPage({ route }: { route: Route }) {
           <p className="caption"># every sleeve replayed day by day on the reconstructed history, using only data available at the time</p>
         </div>
         {histories.length ? <BacktestPanel histories={histories} theme={theme} /> : <div className="plot short placeholder"><span>{'> loading history'}<span className="cursor" aria-hidden="true" /></span></div>}
+      </section>
+
+      <section className="panel">
+        <div className="pane-head">
+          <h2>
+            <span className="pane-index">[5]</span> paper::portfolio
+          </h2>
+          <p className="caption"># paper positions marked to the live chain · exit alerts follow each sleeve&apos;s rules · limits: open risk ≤ 10% of capital, ≤ 60% in one bucket</p>
+        </div>
+        <PaperPanel book={book} update={updateBook} quotes={quotes} spots={spots} nowMs={nowMs} settings={settings} theme={theme} />
       </section>
 
       <p className="footnote">

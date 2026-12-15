@@ -2,13 +2,16 @@ import { formatPrice, formatUsd, priceDecimals } from '../../domain/format'
 import { expiryLabel } from '../../domain/instrument'
 import { SLEEVE_INFO, type Proposal } from '../../domain/sleeves'
 import type { PlotTheme } from '../theme'
-import { pnlStyle, signed } from './heat'
+import { useState } from 'react'
+import { signed } from './heat'
+import { StressTable } from './StressTable'
 
 const sig = (x: number, p = 4) => Number(x.toPrecision(p)).toLocaleString('en-US', { maximumFractionDigits: 8 })
 
-export function ProposalView({ p, theme }: { p: Proposal; theme: PlotTheme }) {
-  const scale = Math.max(...p.stress.pnl.flat().map(Math.abs), 1e-9)
+export function ProposalView({ p, theme, onPaperTrade }: { p: Proposal; theme: PlotTheme; onPaperTrade?: (units: number) => void }) {
   const credit = p.debit < 0
+  const [units, setUnits] = useState<number>()
+  const qty = units ?? p.units
   return (
     <div className="proposal">
       <div className="proposal-head">
@@ -54,6 +57,20 @@ export function ProposalView({ p, theme }: { p: Proposal; theme: PlotTheme }) {
         </div>
       </div>
       <p className="caption"># sizing: {p.sizingNote}</p>
+      {onPaperTrade && (
+        <div className="paper-entry">
+          <label className="field">
+            <span className="field-label">--units</span>
+            <span className="num-input">
+              <input type="number" min={0} step="any" value={qty} onChange={(e) => setUnits(Math.max(0, Number(e.target.value) || 0))} />
+            </span>
+          </label>
+          <button type="button" className="refresh" disabled={!(qty > 0) || p.legs.some((l) => l.indicative)} onClick={() => onPaperTrade(qty)}>
+            [ paper trade ]
+          </button>
+          {p.legs.some((l) => l.indicative) && <span className="caption">a leg has no quote on the needed side: not tradable as shown</span>}
+        </div>
+      )}
 
       <div className="table-scroll">
         <table>
@@ -98,30 +115,7 @@ export function ProposalView({ p, theme }: { p: Proposal; theme: PlotTheme }) {
       </div>
 
       <h3 className="sub-head">stress · P&amp;L per unit now (rows: vol shift, cols: spot move)</h3>
-      <div className="table-scroll">
-        <table className="stress">
-          <thead>
-            <tr>
-              <th>vol \ spot</th>
-              {p.stress.spotMoves.map((m) => (
-                <th key={m}>{signed(m * 100, 0)}%</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {p.stress.volShifts.map((v, vi) => (
-              <tr key={v}>
-                <td>{signed(v, 0)} pts</td>
-                {p.stress.pnl[vi]!.map((x, si) => (
-                  <td key={si} style={pnlStyle(x, scale, theme)}>
-                    {formatUsd(x, true)}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <StressTable grid={p.stress} theme={theme} />
 
       <div className="proposal-cols">
         <div>

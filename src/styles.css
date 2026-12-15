@@ -712,3 +712,24 @@ td.advice {
   margin-right: 4px;
   vertical-align: middle;
 }
+
+.paper {
+  padding: 4px 12px 12px;
+}
+.paper-entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: flex-end;
+  margin: 8px 0;
+}
+li.warn-line {
+  color: var(--text);
+  margin-bottom: 4px;
+}
+dd.up {
+  color: var(--accent);
+}
+dd.down {
+  color: var(--red);
+}
