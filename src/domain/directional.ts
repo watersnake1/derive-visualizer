@@ -48,6 +48,12 @@ export const DIRECTIONAL = {
   /** Regime: 20-day return and price vs its 50-day average must agree to switch. */
   fastDays: 20,
   slowDays: 50,
+  /**
+   * Research only (the live cycle always holds to expiry): on a regime flip, 0 = hold the book to
+   * expiry; 1 = sell it and buy the new direction at once; 2 = sell it and wait out the cooldown.
+   * Both 1 and 2 were rejected in research/experiments.md #3.
+   */
+  flipExit: 0,
 }
 export type DirectionalParams = { -readonly [K in keyof typeof DIRECTIONAL]: number }
 

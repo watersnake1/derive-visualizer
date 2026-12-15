@@ -51,6 +51,9 @@ export interface Day {
   realizedSkew?: number
   /** Trend measures for the directional regime, from closes up to this day. */
   trend?: TrendState
+  /** The asset's full close series (shared, not copied) and this day's index in it. */
+  closes?: number[]
+  ci?: number
 }
 
 // ── synthetic smile ─────────────────────────────────────────────────────────
@@ -289,6 +292,8 @@ export function buildDays(h: AssetHistory, opts: BuildDaysOptions = {}): Day[] {
       termZ: zscore(term, termHist),
       realizedSkew: down.length >= 3 && up.length >= 3 ? sv(down) / sv(up) : undefined,
       trend: trendState(closes),
+      closes: h.spot.c,
+      ci: i,
     })
     if (vrp !== undefined) vrpHist.push(vrp)
     if (skew !== undefined) skewHist.push(skew)

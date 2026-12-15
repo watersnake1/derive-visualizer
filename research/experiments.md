@@ -87,3 +87,46 @@ on their own. Each asset holds a **bull** or **bear** book for its trend regime:
 - a ladder of overlapping 100-day books, which smooths entry timing
 - a faster or vol-aware regime switch
 - per-vault tenor, since RWA chains only reach about 45–95 days
+
+## 3. A faster regime switch (2026-12-15) — rejected
+
+**Hypothesis** (written before testing). The switch lags. It needs the 20-day return and the 50-day
+average to agree, and a wrong-way book is held to expiry, so the vault sits on the wrong side for up to a
+month after a turn. Shorter windows, or selling the book on a flip, should help in trending and V-shaped
+markets, at the cost of whipsaws in flat ones.
+
+**Test** (`scripts/experiments/regimeSpeed.ts`). Each variant was scored two ways:
+- On real history, with the regression rule against the current settings.
+- On 100 simulated 6-month PRIME paths per scenario, using the same paths for every variant.
+
+The scenarios were: a rally to $98k/$2,000; +50%; flat; −30%; and a V (−25% by day 60, then +50%).
+Prices move at 50% vol from $44k/$1,300, with 1 vol pt per leg.
+
+Mean per 30 days on real history (PRIME @ 1 pt), then the median 6-month return in simulation:
+
+| Variant | History | Rally | +50% | Flat | −30% | V | Premium spent (6 mo) |
+|---|---|---|---|---|---|---|---|
+| **current 20/50, hold** | **+3.1%** | **+1.7%** | −5.4% | −14.5% | −9.2% | **+12.3%** | ~21–24% |
+| windows 10/20 | +2.4% (FAIL) | +1.2% | −4.6% | −12.0% | −9.2% | +9.5% | ~21–24% |
+| windows 5/10 | +2.3% (FAIL) | +0.2% | −6.4% | −12.4% | −8.2% | +9.1% | ~21–24% |
+| flip: sell and re-buy at once | +3.3% (FAIL) | −11.1% | −22.3% | −28.0% | −21.1% | +8.6% | 33–48% |
+| flip: sell, keep the budget | +2.0% (FAIL) | −4.1% | −13.6% | −19.2% | −14.2% | +6.8% | ~27% |
+| 10/20 + sell and re-buy | −7.2% (FAIL) | −28.2% | −36.0% | −43.6% | −39.0% | −10.6% | 59–74% |
+| 5/10 + sell and re-buy | −8.5% (FAIL) | −54.2% | −62.2% | −68.1% | −63.4% | −41.6% | 96–114% |
+
+**Result.**
+- **Shorter windows are noise.** In simulation they land within about ±2 points of the current switch and
+  are better on 29–58% of paths. On real history they fail the regression rule for both vaults.
+- **Selling on a flip loses in every scenario.** At 50% vol the trend flips often:
+  - Re-buying at once multiplies the premium spent, by up to 5×.
+  - Keeping the budget still recovers little from a wrong-way out-of-the-money spread, and it pays the
+    spread twice.
+- **Even the V, the case built for a faster switch, is best with the current rule.**
+
+**Conclusion.** Rejected. The current switch (20/50, both must agree, books held to expiry) stays. The
+backtest keeps the `flipExit` and window options, off by default, for later tests.
+
+**What this suggests.** The switch's speed is not the problem. In four of the five scenarios the books
+lose mostly to premium bleed: options expiring worthless when the move doesn't arrive inside a 35-day
+window. The levers that address that are the budget, the tenor or a ladder of books, and keeping some
+participation outside options (trade-offs 1, 2 and 4).

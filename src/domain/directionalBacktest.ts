@@ -1,6 +1,6 @@
 import { atmAt, feePerContract, smileVol, type Day } from './backtest'
 import { black76, intrinsic } from './black76'
-import { coreSpec, DIRECTIONAL, pickSpread, regimeFor, sideRatio, sideSpec, type DirectionalParams, type Regime, type SpreadPick, type Strike } from './directional'
+import { coreSpec, DIRECTIONAL, pickSpread, regimeFor, sideRatio, sideSpec, trendState, type DirectionalParams, type Regime, type SpreadPick, type Strike } from './directional'
 import type { OptionType } from './types'
 
 /**
@@ -63,18 +63,21 @@ export function runDirectional(asset: string, days: Day[], share: number, costPt
 
   for (let i = 0; i < days.length; i++) {
     const day = days[i]!
-    regime = regimeFor(day.trend, regime)
+    const trend = day.closes && day.ci !== undefined ? trendState(day.closes.slice(Math.max(0, day.ci - Math.max(p.fastDays, p.slowDays)), day.ci + 1), p) : day.trend
+    regime = regimeFor(trend, regime)
     if (pos) {
+      const flipped = p.flipExit > 0 && regime !== undefined && regime !== pos.book
       const expired = day.t >= pos.expiryT
       const exitPx = (l: Leg) => price(day, l, pos!.expiryT, l.side === 'buy' ? 'sell' : 'buy', expired ? 0 : costPts)
       const value = pos.legs.reduce((a, l) => a + (l.side === 'buy' ? 1 : -1) * l.qty * exitPx(l), 0) - (expired ? 0 : fees(pos.legs, day, exitPx))
       const tp = value >= p.takeProfitShare * pos.maxValue
-      if (expired || tp || i === days.length - 1) {
+      if (expired || tp || flipped || i === days.length - 1) {
         const valueX = value / pos.cost
-        trades.push({ asset, book: pos.book, entry: pos.entry.d, exit: day.d, spendPct: pos.spend * 100, multiple: pos.multiple, valueX, navPct: pos.spend * (valueX - 1) * 100, reason: expired ? 'expiry' : tp ? `take profit (${p.takeProfitShare * 100}% of max)` : 'end of data' })
+        trades.push({ asset, book: pos.book, entry: pos.entry.d, exit: day.d, spendPct: pos.spend * 100, multiple: pos.multiple, valueX, navPct: pos.spend * (valueX - 1) * 100, reason: expired ? 'expiry' : tp ? `take profit (${p.takeProfitShare * 100}% of max)` : flipped ? 'regime flip' : 'end of data' })
         pos = undefined
-      }
-      continue
+        if (flipped && !expired && !tp && p.flipExit === 1) lastEntry = -Infinity // buy the new direction now
+        else continue
+      } else continue
     }
     if (!regime || day.t - lastEntry < p.cooldownDays * DAY_MS || i === days.length - 1) continue
     // Timing from the vol signals: wait while options are rich, then buy smaller.
