@@ -59,6 +59,24 @@ summary tiles (premium bought/sold, put/call, net delta and vega), a strike × t
 with the index, premium by strike for calls and puts, net premium and vega by expiry, implied vol
 paid vs mark at the moment of each trade (order book vs RFQ), and the tape itself. Wallets are not shown.
 
+## Strategy (`#/strategy`)
+
+A systematic options research tab across 12 liquid assets. Nine signals per asset, each scored
+against that asset's own history where there is enough of it:
+
+| Signal | Meaning |
+|---|---|
+| VRP | implied 30d vol − HAR-forecast realised vol |
+| skew / wings | 25-delta risk reversal ÷ ATM vol, 25-delta butterfly (vs realised down/up vol and kurtosis) |
+| term | 7d − 30d ATM vol |
+| flow, vaults, funding | aggressor net vega (24h), Derive vaults' net vega, perp funding |
+| quote cost, trend | near-money ask IV − SVI model, 20-day return |
+
+Six sleeves turn them into defined-risk trades on the live chain (strikes by delta, fills at the
+bid/ask, max loss, greeks, stress grid, sizing, exits): **sell vol** (iron condor), **buy convexity**
+(straddle or cheap-wing spread), **skew** (risk reversal), **calendar**, **relative value**
+(vega-neutral pair) and **execution** (every leg checked against Derive's SVI model and the book).
+
 ## Strategy research data (`public/data/history`)
 
 The strategy tab reads per-asset history files built from Derive's public API:

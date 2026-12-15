@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import type { z } from 'zod'
 import { sviFromFeed, type SviParams } from '../domain/svi'
 import { rpc } from './derive'
 import { signedFeedsSchema, tradesPageSchema, type Trade } from './schemas'
@@ -8,16 +9,22 @@ const PAGE_SIZE = 1000
 /** Cap on pages per window (each 1000 rows = ~500 trades) to bound requests on busy assets. */
 const MAX_PAGES = 20
 
+export const fetchSviFeeds = (currency: string, signal?: AbortSignal) =>
+  rpc('get_latest_signed_feeds', { currency }, signedFeedsSchema, signal)
+
+/** Live (unexpired) SVI fits from a get_latest_signed_feeds response, keyed by expiry (unix s). */
+export function sviMap(res: z.output<typeof signedFeedsSchema>, currency: string): Map<number, SviParams> {
+  const nowSec = Date.now() / 1000
+  const feeds = Object.values(res.vol_data[currency] ?? {})
+  return new Map(feeds.filter((f) => f.expiry > nowSec).map((f) => [f.expiry, sviFromFeed(f)]))
+}
+
 /** Derive's live SVI fit for every listed expiry of a currency, keyed by expiry (unix s). */
 export function useSviFeeds(currency: string) {
   return useQuery({
     queryKey: ['svi', currency],
-    queryFn: ({ signal }) => rpc('get_latest_signed_feeds', { currency }, signedFeedsSchema, signal),
-    select: (res): Map<number, SviParams> => {
-      const nowSec = Date.now() / 1000
-      const feeds = Object.values(res.vol_data[currency] ?? {})
-      return new Map(feeds.filter((f) => f.expiry > nowSec).map((f) => [f.expiry, sviFromFeed(f)]))
-    },
+    queryFn: ({ signal }) => fetchSviFeeds(currency, signal),
+    select: (res) => sviMap(res, currency),
     staleTime: SVI_REFRESH_MS - 5_000,
     refetchInterval: SVI_REFRESH_MS,
   })
@@ -31,7 +38,7 @@ export interface TradeWindow {
   toMs: number
 }
 
-async function fetchTrades(currency: string, windowMs: number, signal: AbortSignal): Promise<TradeWindow> {
+export async function fetchTrades(currency: string, windowMs: number, signal?: AbortSignal): Promise<TradeWindow> {
   const toMs = Date.now()
   const fromMs = toMs - windowMs
   const page = (n: number) =>

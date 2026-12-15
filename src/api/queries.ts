@@ -11,7 +11,7 @@ export function expiryDateKey(expirySeconds: number): string {
   return new Date(expirySeconds * 1000).toISOString().slice(0, 10).replaceAll('-', '')
 }
 
-async function fetchInstruments(currency: string, signal: AbortSignal): Promise<Instrument[]> {
+export async function fetchInstruments(currency: string, signal?: AbortSignal): Promise<Instrument[]> {
   const instruments: Instrument[] = []
   for (let page = 1, numPages = 1; page <= numPages; page++) {
     const res = await rpc(
@@ -36,20 +36,23 @@ export function useInstruments(currency: string, enabled = true) {
   })
 }
 
+export const tickerExpiries = (instruments: Instrument[] | undefined) =>
+  [...new Set(instruments?.map((i) => expiryDateKey(i.option_details!.expiry)))].sort()
+
 /** One get_tickers call per expiry (options require expiry_date), merged into a single map. */
+export async function fetchTickers(currency: string, expiries: string[], signal?: AbortSignal): Promise<Record<string, Ticker>> {
+  const pages = await Promise.all(
+    expiries.map((expiry_date) => rpc('get_tickers', { currency, instrument_type: 'option', expiry_date }, tickersSchema, signal)),
+  )
+  return Object.assign({}, ...pages.map((p) => p.tickers)) as Record<string, Ticker>
+}
+
 export function useTickers(currency: string, instruments: Instrument[] | undefined) {
-  const expiries = [...new Set(instruments?.map((i) => expiryDateKey(i.option_details!.expiry)))].sort()
+  const expiries = tickerExpiries(instruments)
   return useQuery({
     queryKey: ['tickers', currency, expiries],
     enabled: expiries.length > 0,
-    queryFn: async ({ signal }) => {
-      const pages = await Promise.all(
-        expiries.map((expiry_date) =>
-          rpc('get_tickers', { currency, instrument_type: 'option', expiry_date }, tickersSchema, signal),
-        ),
-      )
-      return Object.assign({}, ...pages.map((p) => p.tickers)) as Record<string, Ticker>
-    },
+    queryFn: ({ signal }) => fetchTickers(currency, expiries, signal),
     staleTime: TICKER_REFRESH_MS - 5_000,
     refetchInterval: TICKER_REFRESH_MS,
     // Bridge expiry roll-overs for the same asset, but never show another asset's chain.

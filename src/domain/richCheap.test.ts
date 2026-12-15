@@ -10,7 +10,7 @@ function opt(strike: number, bidIv: number, askIv: number): OptionPoint {
   return {
     name: `X-${strike}`, strike, expiry: svi.expiry, tYears: 0.1, dte: 36.5, type: 'C',
     delta: 0, gamma: 0, vega: 0, theta: 0, rho: 0, markIv: 0.5, bidIv, askIv,
-    forward: 100, df: 1, mark: 5, bid: 4, ask: 6, index: 100, openInterest: 0,
+    forward: 100, df: 1, mark: 5, bid: 4, ask: 6, bidSize: 1, askSize: 1, index: 100, openInterest: 0,
   }
 }
 

@@ -34,7 +34,7 @@ describe('enrichTrades', () => {
   const point = {
     name: r.instrument_name, strike: Number(o[2]!.replace('_', '.')), expiry, tYears, dte: tYears * 365,
     type: o[3] as 'C' | 'P', delta: 0, gamma: 0, vega: 0, theta: 0, rho: 0, markIv: 0.5, bidIv: 0, askIv: 0,
-    forward: r.index_price, df: 1, mark: r.mark_price, bid: 0, ask: 0, index: r.index_price, openInterest: 0,
+    forward: r.index_price, df: 1, mark: r.mark_price, bid: 0, ask: 0, bidSize: 1, askSize: 1, index: r.index_price, openInterest: 0,
   } satisfies OptionPoint
   const [t] = enrichTrades([r], new Map([[r.instrument_name, point]]), nowSec)
 

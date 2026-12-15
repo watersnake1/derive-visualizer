@@ -45,7 +45,7 @@ function synthetic(over: Partial<OptionPoint>): OptionPoint {
     df: 1,
     mark: 5,
     bid: 4.5,
-    ask: 5.5,
+    ask: 5.5, bidSize: 1, askSize: 1,
     index: 100,
     openInterest: 0,
     ...over,

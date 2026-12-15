@@ -8,6 +8,10 @@ export const instrumentSchema = z.object({
   instrument_type: z.string(),
   is_active: z.boolean(),
   base_currency: z.string(),
+  // Fee schedule (USDC): per-contract base fee, taker rate on index notional, cap as a share of price.
+  base_fee: num.nullish(),
+  taker_fee_rate: num.nullish(),
+  mark_price_fee_rate_cap: num.nullish(),
   option_details: z
     .object({
       expiry: z.number(), // unix seconds
@@ -44,6 +48,8 @@ export const tickerSchema = z.object({
   M: num, // mark price
   b: num,
   a: num,
+  B: num, // size at best bid
+  A: num, // size at best ask
   option_pricing: optionPricingSchema.nullish(),
   stats: z.object({ oi: num }),
 })

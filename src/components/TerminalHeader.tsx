@@ -13,6 +13,7 @@ const PAGES = [
   { page: 'pnl', label: 'pnl', href: hrefs.asset('pnl') },
   { page: 'scanner', label: 'scanner', href: hrefs.asset('scanner') },
   { page: 'flow', label: 'flow', href: hrefs.asset('flow') },
+  { page: 'strategy', label: 'strategy', href: hrefs.strategy },
 ] as const
 
 export function TerminalHeader({ route, stats }: Props) {

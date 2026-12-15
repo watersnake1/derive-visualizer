@@ -25,6 +25,9 @@ export interface OptionPoint {
   /** Best bid / ask prices (0 when the book is empty on that side). */
   bid: number
   ask: number
+  /** Contracts available at the best bid / ask. */
+  bidSize: number
+  askSize: number
   index: number
   openInterest: number
 }

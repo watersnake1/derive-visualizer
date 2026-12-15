@@ -39,6 +39,8 @@ export function buildChain(
       mark: op.m,
       bid: tk.b,
       ask: tk.a,
+      bidSize: tk.B,
+      askSize: tk.A,
       index: tk.I,
       openInterest: tk.stats.oi,
     })
