@@ -1,0 +1,10 @@
+{
+  "name": "keeper",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Runs the strategy tab's sleeves for the PRIME and RWA vaults. Dry run only.",
+  "dependencies": {
+    "viem": "^2.58.13"
+  }
+}

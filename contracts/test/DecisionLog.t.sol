@@ -46,6 +46,23 @@ contract DecisionLogTest is Test {
         assertFalse(dlog.verify(PRIME, today - 1, recA, proofA), "no batch that day");
     }
 
+    /// Vector produced by keeper/src/merkle.ts: the keeper's roots and proofs must verify here.
+    function test_keeperMerkleVector() public {
+        bytes32 root = 0x42be9afd900c455f02f79aa862299c7d30c8367727feca9df746a2e60244334d;
+        vm.prank(reporter);
+        dlog.postBatch(PRIME, today, root, "keeper");
+
+        bytes32[] memory p0 = new bytes32[](2);
+        p0[0] = 0x246e05ba2f33edbb75cb43e4edf9d90d89368ff12e63dfe0dd32269b06d2e000;
+        p0[1] = 0xb87f9052dd54eb9a72a00ed48fad38629fdeaca83d0e866bb4921c4f4eca32b4;
+        assertTrue(dlog.verify(PRIME, today, bytes('{"kind":"open","id":"a"}'), p0));
+
+        bytes32[] memory p2 = new bytes32[](1);
+        p2[0] = 0x24ac625bb7499111ad7211ec23743e914269c8a34eca4243c5ee1ba5354066ea;
+        assertTrue(dlog.verify(PRIME, today, bytes('{"kind":"close","id":"c"}'), p2));
+        assertFalse(dlog.verify(PRIME, today, bytes('{"kind":"close","id":"x"}'), p2));
+    }
+
     function test_writeOnce() public {
         vm.startPrank(reporter);
         dlog.postBatch(PRIME, today, keccak256("r1"), "u1");

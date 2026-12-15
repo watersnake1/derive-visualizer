@@ -10,7 +10,9 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "backfill": "tsx scripts/backfill.ts",
-    "record": "tsx scripts/record.ts"
+    "record": "tsx scripts/record.ts",
+    "keeper": "tsx keeper/src/run.ts",
+    "keeper:config": "tsx keeper/src/printConfig.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",

@@ -118,8 +118,11 @@ A Foundry project with the L1 contracts for running the strategy as two Derive v
 `CuratorController` owns the vault subaccounts and gives the keeper a session key that can only trade
 and mint/burn shares. `StrategyRegistry` publishes the keeper's parameters behind a 48h timelock.
 `DecisionLog` commits the keeper's daily decisions as Merkle roots. These contracts are not audited and
-not deployed; see [contracts/README.md](contracts/README.md). The web build never imports anything from
-`contracts/`.
+not deployed; see [contracts/README.md](contracts/README.md).
+
+`keeper/` runs the same sleeves for both vaults against live data as a dry run. It keeps a paper book
+and a daily decision journal and sends no orders (`pnpm keeper`); see [keeper/README.md](keeper/README.md).
+The web build never imports anything from `contracts/` or `keeper/`.
 
 ## Run
 
