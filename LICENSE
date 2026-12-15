@@ -1,0 +1,51 @@
+Proprietary License — All Rights Reserved
+
+Copyright (c) 2026 Christian (GitHub: watersnake1). All rights reserved.
+
+This repository and everything in it, including the source code, smart
+contracts, scripts, keeper and watchdog programs, research, models,
+parameters, data files, documentation, designs and user interface (together,
+the "Software"), are the proprietary work of the copyright holder.
+
+1. No license granted. The Software is made publicly visible for reference
+   only. Except as stated in section 2, no right or license is granted to
+   you, by implication, estoppel or otherwise. Without the copyright
+   holder's prior written permission, you may not:
+
+   a. use, run, deploy or host the Software, in whole or in part, for any
+      purpose, commercial or not;
+   b. copy, reproduce, modify, translate, adapt or create derivative works
+      of the Software;
+   c. publish, distribute, sublicense, sell, rent, lease or otherwise make
+      the Software or any derivative work available to anyone;
+   d. offer the Software or any derivative work as a hosted, managed or
+      network-accessible service;
+   e. use the Software, its research, data or parameters to run, manage or
+      advise on any trading strategy, vault or fund; or
+   f. use the Software to train, fine-tune or evaluate any machine-learning
+      or AI model.
+
+2. Viewing on GitHub. You may view the Software, and fork it within GitHub,
+   only to the extent that GitHub's Terms of Service require for public
+   repositories. A fork does not grant any right listed in section 1.
+
+3. Third-party components. Third-party libraries and dependencies remain
+   under their own licenses. This license covers only the copyright
+   holder's own work.
+
+4. Contributions. No contributions are accepted without a written agreement
+   with the copyright holder.
+
+5. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+   KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+   IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES
+   OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+   ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+   Nothing in the Software is investment, financial or trading advice.
+
+6. Termination. Any use of the Software that breaches this license is
+   unauthorized and may infringe the copyright holder's rights.
+
+For licensing, partnership or commercial inquiries, contact the copyright
+holder through https://github.com/watersnake1.
