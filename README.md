@@ -142,7 +142,15 @@ and mint/burn shares. `StrategyRegistry` publishes the keeper's parameters behin
 `DecisionLog` commits the keeper's daily decisions as Merkle roots. These contracts are not audited and
 not deployed; see [contracts/README.md](contracts/README.md).
 
-`keeper/` runs the same sleeves for both vaults against live data as a dry run. It keeps a paper book
+Both vaults run in **directional mode** (`src/domain/directional.ts`). Each asset holds a bull or bear book
+for its trend regime:
+- **Bull:** a call spread paying 5–10× on a rally of up to about 1σ, plus a small put-spread hedge.
+- **Bear:** a put spread paying 5–10× on a fall of about 1.5σ, plus a small call-spread kicker.
+
+The books spend 5% of NAV a month on premium. The market-neutral setups now only time entries, and their
+results and limits are in [research/experiments.md](research/experiments.md).
+
+`keeper/` runs the same logic for both vaults against live data as a dry run. It keeps a paper book
 and a daily decision journal and sends no orders (`pnpm keeper`); see [keeper/README.md](keeper/README.md).
 `watchdog/` independently checks each vault subaccount (allowlist, fill quality, expiries, 24h drawdown)
 and, when armed with the guardian key, revokes the keeper key and halts the vault; see

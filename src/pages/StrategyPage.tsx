@@ -219,8 +219,8 @@ export function StrategyPage({ route }: { route: Route }) {
             <span className="pane-index">[8]</span> vaults::allocation
           </h2>
           <p className="caption">
-            # hypothetical: what each vault would hold if {formatUsd(HYPOTHETICAL_NAV)} landed right now · the keeper&apos;s own cycle on an empty book ·
-            a snapshot, not tracked over time · nothing is traded
+            # hypothetical: what each vault would hold if {formatUsd(HYPOTHETICAL_NAV)} landed right now · each asset holds the bull or bear book for its
+            trend · the keeper&apos;s own cycle on an empty book · a snapshot, not tracked over time · nothing is traded
           </p>
         </div>
         <div className="vault-alloc-grid">

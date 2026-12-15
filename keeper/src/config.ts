@@ -1,5 +1,6 @@
 import { keccak256, stringToBytes, type Hex } from 'viem'
 import { BASE_FEE, FEE_CAP, TAKER_RATE } from '../../src/domain/fees'
+import { DIRECTIONAL } from '../../src/domain/directional'
 import { EXITS, THRESHOLDS } from '../../src/domain/sleeves'
 import type { VaultSpec } from '../../src/domain/vaults'
 
@@ -14,6 +15,7 @@ export function canonicalConfig(v: VaultSpec) {
   return {
     schema: CONFIG_SCHEMA,
     vault: v.name,
+    mode: v.mode,
     managerId: v.managerId,
     assets: v.assets,
     pairs: v.pairs,
@@ -23,6 +25,7 @@ export function canonicalConfig(v: VaultSpec) {
     buckets: v.buckets,
     thresholds: THRESHOLDS,
     exits: EXITS,
+    directional: DIRECTIONAL,
     fees: { baseFee: BASE_FEE, takerRate: TAKER_RATE, feeCap: FEE_CAP },
   }
 }

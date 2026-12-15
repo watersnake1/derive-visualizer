@@ -13,9 +13,10 @@ import { VAULTS, type VaultSpec } from './vaults'
 const NOW_MS = 1_800_000_000_000
 const NOW = NOW_MS / 1000
 const VOL = 0.6
-const TEST_VAULT: VaultSpec = { ...VAULTS.PRIME, assets: ['BTC'], pairs: [] }
+const NEUTRAL_PRIME: VaultSpec = { ...VAULTS.PRIME, mode: 'neutral' }
+const TEST_VAULT: VaultSpec = { ...NEUTRAL_PRIME, assets: ['BTC'], pairs: [] }
 
-function market(asset: string, spot = 100): AssetMarket {
+function market(asset: string, spot = 100, strikeBase = spot): AssetMarket {
   const chain: OptionPoint[] = []
   const svis: SviParams[] = []
   for (const dte of [7, 14, 21, 30]) {
@@ -23,11 +24,11 @@ function market(asset: string, spot = 100): AssetMarket {
     const t = dte / 365
     svis.push({ expiry, a: VOL * VOL * t, b: 0, rho: 0, m: 0, sigma: 0.1, fwd: spot, refTau: t, timestamp: NOW })
     for (let k = 0.5; k <= 1.5001; k += 0.05) {
-      const strike = Math.round(spot * k * 100) / 100
+      const strike = Math.round(strikeBase * k * 100) / 100
       for (const type of ['C', 'P'] as const) {
         const px = (v: number) => black76(type, spot, strike, t, v, 1)
         chain.push({
-          name: `${asset}-${dte}-${strike}-${type}`, strike, expiry, tYears: t, dte, type,
+          name: `${asset}-${new Date(expiry * 1000).toISOString().slice(0, 10).replaceAll('-', '')}-${String(strike).replace('.', '_')}-${type}`, strike, expiry, tYears: t, dte, type,
           delta: 0, gamma: 0, vega: 0, theta: 0, rho: 0,
           markIv: VOL, bidIv: VOL - 0.01, askIv: VOL + 0.01,
           forward: spot, df: 1, mark: px(VOL), bid: px(VOL - 0.01), ask: px(VOL + 0.01), bidSize: 1000, askSize: 1000,
@@ -117,7 +118,7 @@ describe('signalExits', () => {
 describe('per-vault buckets', () => {
   it('lets PRIME hold BTC and ETH trades side by side', () => {
     const both = new Map([['BTC', market('BTC')], ['ETH', market('ETH')]])
-    const out = runCycle({ vault: { ...VAULTS.PRIME, pairs: [] }, nowMs: NOW_MS, nav: 10_000, markets: both, state: emptyState(), signalsFor: (m) => sig(m.asset, cheapVol) })
+    const out = runCycle({ vault: { ...NEUTRAL_PRIME, pairs: [] }, nowMs: NOW_MS, nav: 10_000, markets: both, state: emptyState(), signalsFor: (m) => sig(m.asset, cheapVol) })
     expect(out.decisions.filter((d) => d.kind === 'open').map((d) => d.assets![0])).toEqual(['BTC', 'ETH'])
   })
 
@@ -177,5 +178,57 @@ describe('quoteSnapshot', () => {
     expect(q.depthUsd).toBe(100_000)
     const oneSided = market('BTC').chain.map((p) => ({ ...p, bid: 0 }))
     expect(quoteSnapshot(oneSided, NOW_MS)).toMatchObject({ twoSided: 0, spreadFront: undefined })
+  })
+})
+
+describe('directional mode', () => {
+  const DIR: VaultSpec = { ...VAULTS.PRIME, assets: ['BTC'], pairs: [] }
+  /** A market whose last 60 closes trend up (bull) or down (bear) into `spot`. */
+  const trending = (dir: 1 | -1, spot = 100): AssetMarket => {
+    const m = market('BTC', spot, 100)
+    const c = Array.from({ length: 60 }, (_, i) => spot * (1 - dir * 0.004 * (59 - i)))
+    return { ...m, history: { ...m.history, spot: { t: c.map((_, i) => NOW_MS - (59 - i) * 86_400_000), c } } }
+  }
+  const go = (m: AssetMarket, state: KeeperState, over: Partial<AssetSignals> = {}, nowMs = NOW_MS) =>
+    runCycle({ vault: DIR, nowMs, nav: 100_000, markets: new Map([['BTC', m]]), state, signalsFor: (x) => sig(x.asset, over) })
+
+  it('buys the bull book in an uptrend, sized to the monthly budget, and only once per cooldown', () => {
+    const out = go(trending(1), emptyState())
+    expect(out.state.regimes!.BTC).toBe('bull')
+    const opened = out.decisions.filter((d) => d.kind === 'open')
+    expect(opened.map((d) => d.sleeve)).toEqual(['bull'])
+    const pos = out.state.book.positions[0]!
+    expect(pos.debit).toBeLessThanOrEqual(100_000 * 0.05 * 1.02) // ≤ the 5% budget (one asset)
+    expect(pos.debit).toBeGreaterThan(100_000 * 0.05 * 0.9)
+    expect(out.proposals[0]!.metrics!.multiple).toBeGreaterThanOrEqual(5)
+    // next day: holding, no second book
+    expect(go(trending(1), out.state, {}, NOW_MS + 86_400_000).decisions.filter((d) => d.kind === 'open')).toEqual([])
+  })
+
+  it('buys the bear book in a downtrend', () => {
+    const out = go(trending(-1), emptyState())
+    expect(out.state.regimes!.BTC).toBe('bear')
+    expect(out.decisions.find((d) => d.kind === 'open')?.sleeve).toBe('bear')
+  })
+
+  it('waits while options are rich, then buys at half size', () => {
+    const rich = { vrp: { value: 10, z: 1.5 } }
+    const first = go(trending(1), emptyState(), rich)
+    expect(first.state.book.positions).toEqual([])
+    expect(first.decisions.find((d) => d.kind === 'skip')?.reason).toContain('waiting')
+    const later = go(trending(1), first.state, rich, NOW_MS + 7 * 86_400_000)
+    const pos = later.state.book.positions[0]!
+    expect(pos.debit).toBeLessThan(100_000 * 0.05 * 0.55)
+    expect(pos.debit).toBeGreaterThan(100_000 * 0.05 * 0.4)
+  })
+
+  it('takes profit once the book is worth 80% of its maximum payoff', () => {
+    const opened = go(trending(1), emptyState()).state
+    const rallied = trending(1, 150) // the call spread is now deep in the money
+    const out = go(rallied, opened, {}, NOW_MS + 86_400_000)
+    const closed = out.decisions.find((d) => d.kind === 'close')
+    expect(closed?.reason).toContain('take profit')
+    // 80% of a 5×-wide core book: more than double the premium back, the hedge's share written off
+    expect(closed!.pnl!).toBeGreaterThan(2 * opened.book.positions[0]!.debit)
   })
 })

@@ -4,6 +4,7 @@ import { rpc } from '../../api/derive'
 import { marginSimSchema } from '../../api/schemas'
 import type { InstrumentSpec, StrategyAssetData } from '../../api/strategy'
 import { formatUsd } from '../../domain/format'
+import { DIRECTIONAL } from '../../domain/directional'
 import { SLEEVE_INFO } from '../../domain/sleeves'
 import { marginRequest } from '../../domain/ticket'
 import { emptyState, runCycle, type AssetMarket } from '../../domain/vaultCycle'
@@ -63,6 +64,13 @@ export function VaultAllocation({ vault, data, specs, nowMs }: Props) {
   const idle = run.out.proposals.filter((p) => !p.triggered).length
   const loaded = run.markets.size
 
+  const directional = vault.mode === 'directional'
+  const regimes = run.out.state.regimes ?? {}
+  const statusOf = (id: string) => {
+    const d = run.out.decisions.find((x) => (x.kind === 'open' || x.kind === 'skip') && (x.id === id || x.id?.startsWith(`${id}@`)))
+    return d?.kind === 'open' ? 'bought' : d ? d.reason : 'not triggered'
+  }
+
   const byAsset = new Map<string, number>()
   for (const p of positions) byAsset.set(p.assets[0]!, (byAsset.get(p.assets[0]!) ?? 0) + p.risk)
 
@@ -101,6 +109,44 @@ export function VaultAllocation({ vault, data, specs, nowMs }: Props) {
           </dd>
         </div>
       </div>
+
+      {directional && (
+        <>
+          <p className="caption pane-sub">
+            # regime (20-day return and 50-day average agree): {vault.assets.map((a) => `${a} ${regimes[a] ?? '–'}`).join(' · ')}
+          </p>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>asset</th>
+                  <th>book</th>
+                  <th>core pays</th>
+                  <th>{'hedge / kicker'}</th>
+                  <th>status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {run.out.proposals.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.assets[0]}</td>
+                    <td>{p.title.split(': ')[1]}</td>
+                    <td>
+                      {p.metrics!.multiple!.toFixed(1)}× at {p.metrics!.coreMovePct! >= 0 ? '+' : ''}
+                      {p.metrics!.coreMovePct!.toFixed(0)}%
+                    </td>
+                    <td>
+                      {p.metrics!.sideMultiple!.toFixed(1)}× at {p.metrics!.sideMovePct! >= 0 ? '+' : ''}
+                      {p.metrics!.sideMovePct!.toFixed(0)}%
+                    </td>
+                    <td className={statusOf(p.id) === 'bought' ? 'up' : 'dim'}>{statusOf(p.id)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       {byAsset.size > 0 && (
         <p className="caption pane-sub">
@@ -153,7 +199,7 @@ export function VaultAllocation({ vault, data, specs, nowMs }: Props) {
         <p className="caption pane-sub"># RFQ: the order is larger than the size at the touch, so it goes out as a request for quote; the premium shown assumes the touch price, which is optimistic for size</p>
       )}
 
-      {skipped.length > 0 && (
+      {!directional && skipped.length > 0 && (
         <ul className="checks">
           {skipped.map((d) => (
             <li key={d.id} className="warn-line">
@@ -163,7 +209,9 @@ export function VaultAllocation({ vault, data, specs, nowMs }: Props) {
         </ul>
       )}
       <p className="caption pane-sub">
-        # {idle} other candidate trade{idle === 1 ? '' : 's'} with no signal · setups: {vault.sleeves.map((s) => SLEEVE_INFO[s].title).join(', ')}
+        {directional
+          ? `# bull book: call spread paying ${DIRECTIONAL.minMultiple}–${DIRECTIONAL.maxMultiple}× on a rally of up to ${DIRECTIONAL.bullMaxMove}σ + far put-spread hedge · bear book: put spread paying ${DIRECTIONAL.minMultiple}–${DIRECTIONAL.maxMultiple}× on a ~${DIRECTIONAL.bearMove}σ fall + call-spread kicker · ${DIRECTIONAL.budgetPct}% of NAV per month, split across assets · rich options (VRP z ≥ ${DIRECTIONAL.richZ}) wait up to ${DIRECTIONAL.maxWaitDays} days, then half size`
+          : `# ${idle} other candidate trade${idle === 1 ? '' : 's'} with no signal · setups: ${vault.sleeves.map((s) => SLEEVE_INFO[s].title).join(', ')}`}
       </p>
     </div>
   )

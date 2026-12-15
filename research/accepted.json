@@ -37,6 +37,32 @@
       "relativeValue"
     ]
   },
+  "modes": {
+    "PRIME": "directional",
+    "RWA": "directional"
+  },
+  "directional": {
+    "budgetPct": 5,
+    "coreShare": 0.8,
+    "tenorDays": 35,
+    "minTenorDays": 21,
+    "maxTenorDays": 50,
+    "minMultiple": 5,
+    "maxMultiple": 10,
+    "bullMaxMove": 1.5,
+    "bearMove": 1.5,
+    "bearMinMove": 1,
+    "bearMaxMove": 2.25,
+    "hedgeMove": 2,
+    "kickerMove": 1.5,
+    "takeProfitShare": 0.8,
+    "cooldownDays": 28,
+    "richZ": 1,
+    "maxWaitDays": 7,
+    "richSize": 0.5,
+    "fastDays": 20,
+    "slowDays": 50
+  },
   "acceptedAt": "2026-12-15",
-  "note": "Initial baseline: the settings the strategy tab, backtest and keeper shipped with (2026-12-15)."
+  "note": "Product decision (2026-12-15): PRIME and RWA switch to directional mode. Each asset holds a bull or bear book for its trend regime, with a 5% of NAV monthly premium budget, so the worst month is the budget by design. Mean 30-day return: PRIME +3.05% vs -0.29%, RWA -0.30% vs -1.81% at 1 vol pt."
 }

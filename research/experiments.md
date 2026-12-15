@@ -44,3 +44,46 @@ is unchanged; `buildDays(h, { forecast })` keeps the variants for later tests.
 **Next hypothesis this suggests.** Gate selling vol on whether the premium has actually been earned
 lately: implied 30 days ago minus the realised vol since, a point-in-time measure. Sell only when that
 recent ex-post VRP is positive, and favour buying when it is negative.
+
+## 2. Directional bull/bear books (2026-12-15) — adopted as the vault mode, with known limits
+
+**Decision (product, not a test result).** PRIME and RWA stop running the five market-neutral setups
+on their own. Each asset holds a **bull** or **bear** book for its trend regime:
+- The regime is set by the 20-day return and price against the 50-day average. Both must agree to switch.
+- A bull book buys a call spread paying 5–10× after a rally of up to 1.5σ, plus a far put-spread hedge.
+- A bear book buys a put spread paying 5–10× on a fall of about 1.5σ, plus a call-spread kicker.
+- Premium is 5% of NAV per month, split equally across assets. Options last about 35 days and are held
+  to expiry, with profit taken at 80% of the maximum payoff.
+- The neutral signals only time entries. When VRP z ≥ 1, the keeper waits up to 7 days, then buys at
+  half size.
+
+**Backtest** (`directionalTrades`, 1 vol pt per leg + fees, 2026-06-18 → 12-15).
+- **PRIME:** 10 entries, 25% of NAV spent in premium, 4 hits at about 4×. That is +3.05% per 30 days
+  against −0.29% for the neutral setups. The worst month is −5%: the budget lost.
+- **RWA:** too little history. Only gold has more than one month.
+
+**Monte Carlo** (150 paths, 50% realised vol, implied settling at 50%, PRIME, 6 months; median with
+10th–90th percentiles):
+
+| Scenario | 35-day books (adopted) | 100-day books, quarterly | 50/50 hold |
+|---|---|---|---|
+| BTC $44k→$98k, ETH $1.3k→$2k | +3.2% (−6 / +16) | +14.6% (−5 / +31) | +88% |
+| BTC and ETH +50% | −4.6% | −3.3% | +50% |
+| Flat | −12.2% | −23.1% | 0% |
+| BTC and ETH −30% | −6.6% | −18.3% | −30% |
+
+**What this says.**
+- The options do pay 5–10×, but only if the move happens inside the option's life. A 35-day 5–10×
+  spread needs about a one-standard-deviation move within the month, roughly +24% for BTC at 65% vol.
+  Smooth six-month trends average about ±6–14% a month, so they mostly bleed premium.
+- The return on NAV is roughly budget × multiple × hit rate. At 5% a month the ceiling is about +25–50%
+  of NAV in a perfect month, and it is far below the 2–5× NAV hoped for.
+- The trend switch starts out bearish after the crash, so in the rally scenario the first purchases are
+  puts.
+- Longer options help strong trends and cost more everywhere else.
+
+**Open levers** (each needs its own hypothesis and test):
+- a larger budget, which brings more upside and more bleed
+- a ladder of overlapping 100-day books, which smooths entry timing
+- a faster or vol-aware regime switch
+- per-vault tenor, since RWA chains only reach about 45–95 days

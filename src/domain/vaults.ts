@@ -6,10 +6,18 @@ import { DEFAULT_SETTINGS, RV_PAIRS, type SleeveId } from './sleeves'
  * universe), so assets and relative-value pairs are limited to what that universe can trade.
  * Sizing and limits come from the same constants the strategy tab and the backtest use.
  */
-export type TradeSleeve = Exclude<SleeveId, 'execution'>
+export type TradeSleeve = Exclude<SleeveId, 'execution' | 'bull' | 'bear'>
+
+/**
+ * neutral: the five market-neutral setups trade on their own.
+ * directional: each asset holds the BULL or BEAR book for its trend regime; the neutral signals only
+ * time entries (src/domain/directional.ts).
+ */
+export type VaultMode = 'neutral' | 'directional'
 
 export interface VaultSpec {
   name: 'PRIME' | 'RWA'
+  mode: VaultMode
   /** Derive PM2 manager for the universe: 5 = PRIME, 8 = RWA. */
   managerId: number
   assets: readonly string[]
@@ -37,6 +45,7 @@ const bps = (pct: number) => Math.round(pct * 100)
 function vault(name: VaultSpec['name'], managerId: number, assets: string[]): VaultSpec {
   return {
     name,
+    mode: 'directional',
     managerId,
     assets,
     pairs: RV_PAIRS.filter(([a, b]) => assets.includes(a) && assets.includes(b)),

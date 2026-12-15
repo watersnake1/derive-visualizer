@@ -7,7 +7,10 @@ import type { OptionPoint, OptionType } from './types'
 
 /** The six strategy sleeves. The last is an overlay applied to every trade the others propose. */
 export const SLEEVES = ['sellVol', 'buyConvexity', 'skew', 'calendar', 'relativeValue', 'execution'] as const
-export type SleeveId = (typeof SLEEVES)[number]
+/** The vaults' directional books (src/domain/directional.ts). */
+export const DIRECTIONAL_BOOKS = ['bull', 'bear'] as const
+export type DirectionalBook = (typeof DIRECTIONAL_BOOKS)[number]
+export type SleeveId = (typeof SLEEVES)[number] | DirectionalBook
 
 export const SLEEVE_INFO: Record<SleeveId, { title: string; idea: string }> = {
   sellVol: { title: 'sell vol', idea: 'Implied vol rich vs forecast realised: sell a defined-risk iron condor.' },
@@ -16,6 +19,8 @@ export const SLEEVE_INFO: Record<SleeveId, { title: string; idea: string }> = {
   calendar: { title: 'calendar', idea: 'Front month inverted beyond normal: sell front-month vol, buy back-month vol.' },
   relativeValue: { title: 'relative value', idea: "One asset's vol out of line with a correlated asset's: long the cheap one, short the rich one, vega-neutral." },
   execution: { title: 'execution', idea: "Only pay close to Derive's own model price; route size that exceeds the book to RFQ." },
+  bull: { title: 'bull book', idea: 'Uptrend: a call spread paying 5–10× on a modest rally, plus a small far put spread as a crash hedge.' },
+  bear: { title: 'bear book', idea: 'Downtrend: a put spread paying 5–10× on a large fall, plus a small call spread for a big rally.' },
 }
 
 /** Trigger thresholds. z-scores are used when the asset has enough history, raw levels otherwise. */
@@ -173,7 +178,7 @@ export function pickAtm(chain: OptionPoint[], expiry: number, type: OptionType):
     .sort((a, b) => Math.abs(Math.log(a.strike / a.forward)) - Math.abs(Math.log(b.strike / b.forward)))[0]
 }
 
-function makeLeg(asset: string, p: OptionPoint, side: 'buy' | 'sell', qty: number, svis: SviParams[]): Leg {
+export function makeLeg(asset: string, p: OptionPoint, side: 'buy' | 'sell', qty: number, svis: SviParams[]): Leg {
   const quoted = side === 'buy' ? p.ask : p.bid
   const svi = svis.find((s) => s.expiry === p.expiry)
   return { asset, point: p, side, qty, price: quoted > 0 ? quoted : p.mark, indicative: !(quoted > 0), modelIv: svi ? sviVol(svi, p.strike) : undefined }
@@ -255,7 +260,7 @@ function executionChecks(legs: Leg[], units: number): ExecutionCheck[] {
   })
 }
 
-function finish(
+export function finish(
   base: Omit<Proposal, 'debit' | 'maxLoss' | 'maxGain' | 'greeks' | 'stress' | 'units' | 'sizingNote' | 'execution'>,
   settings: StrategySettings,
   nowSec: number,

@@ -14,6 +14,8 @@ describe('config', () => {
     const cfg = canonicalConfig(v)
     expect(cfg.thresholds).toBe(THRESHOLDS)
     expect(cfg.exits).toBe(EXITS)
+    expect(cfg.mode).toBe('directional')
+    expect(cfg.directional.budgetPct).toBe(5)
     expect(configHash(v)).toMatch(/^0x[0-9a-f]{64}$/)
     expect(configHash(v)).not.toBe(configHash(VAULTS.RWA))
     expect(configHash({ ...v, riskBps: v.riskBps + 1 })).not.toBe(configHash(v))

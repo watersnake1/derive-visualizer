@@ -1,6 +1,8 @@
 import type { Trade } from '../api/schemas'
 import type { FlowSummary } from './flow'
 import type { AssetHistory } from './history'
+import { bookMaxValue, DIRECTIONAL, directionalProposal, regimeFor, trendState, type Regime } from './directional'
+import { parseOptionName } from './instrument'
 import { closePosition, markPosition, openFromProposal, type PaperBook, type PaperPosition, type PositionMark } from './paper'
 import { computeSignals, returnCorrelation, type AssetSignals } from './signals'
 import { EXITS, proposalsFor, relativeValue, type AssetContext, type Proposal, type StrategySettings } from './sleeves'
@@ -61,6 +63,10 @@ export interface KeeperState {
   /** Relative-value gap (%) at entry, by position id: the exit fires when it shrinks enough. */
   entryGaps: Record<string, number>
   shadows?: ShadowOrder[]
+  /** Directional mode: each asset's regime, last entry (ms) and since when options have been rich (ms). */
+  regimes?: Record<string, Regime>
+  lastEntry?: Record<string, number>
+  richSince?: Record<string, number>
 }
 
 export const emptyState = (): KeeperState => ({ version: 1, book: { version: 1, positions: [], equity: [] }, entryGaps: {}, shadows: [] })
@@ -212,9 +218,29 @@ export function runCycle({ vault, nowMs, nav, markets, state, halted = false, si
     contexts.set(a, { signals: signalsFor(m, nowMs), chain: m.chain, svis: m.svis })
   }
   const signals = new Map([...contexts].map(([a, c]) => [a, c.signals]))
+  const directional = vault.mode === 'directional'
+  const D = DIRECTIONAL
+
+  // Directional mode: each asset's trend regime picks its book; the five setups only time entries.
+  const regimes: Record<string, Regime> = { ...state.regimes }
+  const lastEntry = { ...state.lastEntry }
+  const richSince = { ...state.richSince }
+  if (directional)
+    for (const a of vault.assets) {
+      const m = markets.get(a)
+      if (!m) continue
+      const closes = [...m.history.spot.c]
+      const live = m.chain[0]?.index
+      if (live !== undefined && m.history.spot.t.length && new Date(m.history.spot.t.at(-1)!).toISOString().slice(0, 10) < new Date(nowMs).toISOString().slice(0, 10)) closes.push(live)
+      const r = regimeFor(trendState(closes), regimes[a])
+      if (r) regimes[a] = r
+    }
+  const assetBudget = (nav * D.budgetPct) / 100 / vault.assets.length
   const enabled = new Set<string>(vault.sleeves)
-  const single = [...contexts.values()].flatMap((c) => proposalsFor(c, settings, nowSec)).filter((p) => enabled.has(p.sleeve))
-  const pairs = enabled.has('relativeValue')
+  const single = directional
+    ? [...contexts].flatMap(([a, c]) => (regimes[a] ? (directionalProposal(c, regimes[a]!, assetBudget, nowSec) ?? []) : []))
+    : [...contexts.values()].flatMap((c) => proposalsFor(c, settings, nowSec)).filter((p) => enabled.has(p.sleeve))
+  const pairs = !directional && enabled.has('relativeValue')
     ? vault.pairs.flatMap(([a, b]) => {
         const ca = contexts.get(a)
         const cb = contexts.get(b)
@@ -277,7 +303,9 @@ export function runCycle({ vault, nowMs, nav, markets, state, halted = false, si
       continue
     }
     const gapNow = byId.get(proposalIdOf(pos))?.metrics?.gapPct
-    const reasons = [...mark.alerts, ...signalExits(pos, signals, gapNow, entryGaps[pos.id])]
+    const maxValue = pos.sleeve === 'bull' || pos.sleeve === 'bear' ? bookMaxValue(pos.legs, parseOptionName) : 0
+    const takeProfit = maxValue > 0 && mark.pnlExit + pos.debit >= D.takeProfitShare * maxValue
+    const reasons = [...mark.alerts, ...signalExits(pos, signals, gapNow, entryGaps[pos.id]), ...(takeProfit ? [`take profit: worth ${Math.round(((mark.pnlExit + pos.debit) / maxValue) * 100)}% of the maximum payoff`] : [])]
     if (!reasons.length) continue
     positions[i] = closePosition(pos, mark, nowMs, reasons[0]!)
     delete entryGaps[pos.id]
@@ -294,15 +322,36 @@ export function runCycle({ vault, nowMs, nav, markets, state, halted = false, si
       continue
     }
     if (openIds().has(p.id)) continue // already holding this trade: nothing to decide
-    const ticket = buildTicket(p, p.units, specs, settings, { ...state.book, positions }, bucketOf)
+    let units = p.units
+    if (directional) {
+      const a = p.assets[0]!
+      // One book per asset at a time, one entry per cooldown: spend stays within the monthly budget.
+      if (positions.some((x) => x.closedAt === undefined && x.assets[0] === a && (x.sleeve === 'bull' || x.sleeve === 'bear'))) continue
+      if (lastEntry[a] !== undefined && nowMs - lastEntry[a]! < D.cooldownDays * 86_400_000) continue
+      const z = signals.get(a)?.vrp.z
+      if (z !== undefined && z >= D.richZ) {
+        richSince[a] ??= nowMs
+        const waited = (nowMs - richSince[a]!) / 86_400_000
+        if (waited < D.maxWaitDays) {
+          log({ ...base, kind: 'skip', reason: `options rich (VRP z ${z.toFixed(2)} ≥ ${D.richZ}): waiting, day ${Math.floor(waited) + 1} of ${D.maxWaitDays}` })
+          continue
+        }
+        units = Number((p.units * D.richSize).toPrecision(2))
+      }
+    }
+    const ticket = buildTicket(p, units, specs, settings, { ...state.book, positions }, bucketOf)
     // Size beyond the top of book is an execution route (RFQ), not a reason to skip the trade.
     const failed = ticket.checks.filter((c) => !c.ok && c.label !== BOOK_DEPTH)
     if (failed.length) {
       log({ ...base, kind: 'skip', reason: failed.map((c) => `${c.label}: ${c.detail}`).join('; '), ticket: ticketSummary(ticket) })
       continue
     }
-    const pos = openFromProposal(p, p.units, nowMs)
+    const pos = openFromProposal(p, units, nowMs)
     positions = [...positions, pos]
+    if (directional) {
+      lastEntry[p.assets[0]!] = nowMs
+      delete richSince[p.assets[0]!]
+    }
     tickets.set(pos.id, ticket)
     shadows.push(...entryShadows(pos, p, nowMs))
     if (p.metrics?.gapPct !== undefined) entryGaps[pos.id] = p.metrics.gapPct
@@ -316,7 +365,7 @@ export function runCycle({ vault, nowMs, nav, markets, state, halted = false, si
     reason: `${contexts.size}/${vault.assets.length} assets live, ${proposals.filter((p) => p.triggered).length} of ${proposals.length} signals on, ${open.length} open, ${shadows.length} shadow orders resting`,
   })
 
-  return { state: { version: 1, book: { ...state.book, positions }, entryGaps, shadows }, decisions, proposals, tickets }
+  return { state: { version: 1, book: { ...state.book, positions }, entryGaps, shadows, regimes, lastEntry, richSince }, decisions, proposals, tickets }
 }
 
 export interface FillStats {

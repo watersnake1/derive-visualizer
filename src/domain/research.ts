@@ -1,6 +1,8 @@
 import { runPair, runSleeve, type BacktestSleeve, type Day, type SimTrade } from './backtest'
+import { DIRECTIONAL, type DirectionalParams } from './directional'
+import { runDirectional, type DirTrade } from './directionalBacktest'
 import { DEFAULT_SETTINGS, EXITS, THRESHOLDS, type Exits, type Thresholds } from './sleeves'
-import { VAULTS, type TradeSleeve, type VaultSpec } from './vaults'
+import { VAULTS, type TradeSleeve, type VaultMode, type VaultSpec } from './vaults'
 
 /**
  * Research harness: score strategy settings on non-overlapping 30-day blocks of the backtest, and
@@ -11,14 +13,19 @@ import { VAULTS, type TradeSleeve, type VaultSpec } from './vaults'
 export interface StrategyConfig {
   thresholds: Thresholds
   exits: Exits
-  /** Enabled setups per vault (weight 1; everything else 0). */
+  /** Enabled setups per vault (weight 1; everything else 0). Used in neutral mode. */
   sleeves: Record<VaultSpec['name'], TradeSleeve[]>
+  /** What each vault runs; absent = neutral (configs accepted before directional mode). */
+  modes?: Record<VaultSpec['name'], VaultMode>
+  directional?: DirectionalParams
 }
 
 export const currentConfig = (): StrategyConfig => ({
   thresholds: { ...THRESHOLDS },
   exits: { ...EXITS },
   sleeves: { PRIME: [...VAULTS.PRIME.sleeves], RWA: [...VAULTS.RWA.sleeves] },
+  modes: { PRIME: VAULTS.PRIME.mode, RWA: VAULTS.RWA.mode },
+  directional: { ...DIRECTIONAL },
 })
 
 const DAY_MS = 86_400_000
@@ -71,8 +78,23 @@ export interface VaultScore {
   trades: number
 }
 
+/** Directional trades for a vault: each asset with data gets an equal share of the monthly budget. */
+export function directionalTrades(vault: Pick<VaultSpec, 'assets'>, days: Map<string, Day[]>, p: DirectionalParams, costPts: number): DirTrade[] {
+  const live = vault.assets.filter((a) => days.get(a)?.length)
+  return live.flatMap((a) => runDirectional(a, days.get(a)!, 1 / vault.assets.length, costPts, p))
+}
+
 export function scoreVault(vault: VaultSpec, days: Map<string, Day[]>, cfg: StrategyConfig, costPts: number): VaultScore {
   const blocks = blocksFor(vault.assets.flatMap((a) => days.get(a) ?? []).length ? vault.assets.map((a) => days.get(a) ?? []) : [])
+  if ((cfg.modes?.[vault.name] ?? 'neutral') === 'directional') {
+    const trades = directionalTrades(vault, days, cfg.directional ?? DIRECTIONAL, costPts)
+    const bySleeve: Record<string, number[]> = {}
+    for (const book of ['bull', 'bear'] as const) {
+      bySleeve[book] = blocks.map((b) => trades.filter((t) => t.book === book && Date.parse(t.entry) >= b.start && Date.parse(t.entry) < b.end).reduce((a, t) => a + t.navPct, 0))
+    }
+    const total = blocks.map((_, k) => bySleeve.bull![k]! + bySleeve.bear![k]!)
+    return { vault: vault.name, costPts, blocks, total, bySleeve, trades: trades.length }
+  }
   const enabled = new Set(cfg.sleeves[vault.name])
   const bySleeve: Record<string, number[]> = {}
   let trades = 0

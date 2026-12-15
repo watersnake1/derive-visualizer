@@ -2,7 +2,8 @@ import { black76, normCdf } from './black76'
 import { BASE_FEE, FEE_CAP, TAKER_RATE } from './fees'
 import { dayKey, plausibleShape, type AssetHistory, type SurfacePoint } from './history'
 import { harFit, harPredict, realizedVol, zscore, type HarModel } from './signals'
-import { EXITS, THRESHOLDS, type Exits, type SleeveId, type Thresholds } from './sleeves'
+import { trendState, type TrendState } from './directional'
+import { EXITS, THRESHOLDS, type Exits, type Thresholds } from './sleeves'
 import type { OptionType } from './types'
 
 /**
@@ -18,7 +19,7 @@ const DAY_MS = 86_400_000
 const YEAR_DAYS = 365
 const K25 = 0.67
 
-export type BacktestSleeve = Exclude<SleeveId, 'execution'>
+export type BacktestSleeve = 'sellVol' | 'buyConvexity' | 'skew' | 'calendar' | 'relativeValue'
 export const BACKTEST_SLEEVES: BacktestSleeve[] = ['sellVol', 'buyConvexity', 'skew', 'calendar', 'relativeValue']
 
 export interface BacktestParams {
@@ -48,6 +49,8 @@ export interface Day {
   term?: number
   termZ?: number
   realizedSkew?: number
+  /** Trend measures for the directional regime, from closes up to this day. */
+  trend?: TrendState
 }
 
 // ── synthetic smile ─────────────────────────────────────────────────────────
@@ -285,6 +288,7 @@ export function buildDays(h: AssetHistory, opts: BuildDaysOptions = {}): Day[] {
       term,
       termZ: zscore(term, termHist),
       realizedSkew: down.length >= 3 && up.length >= 3 ? sv(down) / sv(up) : undefined,
+      trend: trendState(closes),
     })
     if (vrp !== undefined) vrpHist.push(vrp)
     if (skew !== undefined) skewHist.push(skew)
