@@ -4,6 +4,7 @@ import { computeSignals, returnCorrelation, type AssetSignals } from '../domain/
 import { DEFAULT_SETTINGS, proposalsFor, relativeValue, RV_PAIRS, SLEEVE_INFO, type AssetContext, type Proposal, type StrategySettings } from '../domain/sleeves'
 import { StatusBar } from '../components/StatusBar'
 import { TerminalHeader } from '../components/TerminalHeader'
+import { BacktestPanel } from '../components/strategy/BacktestPanel'
 import { ProposalView } from '../components/strategy/ProposalView'
 import { SignalHeatmap } from '../components/strategy/SignalHeatmap'
 import { SleeveMatrix } from '../components/strategy/SleeveMatrix'
@@ -59,6 +60,7 @@ export function StrategyPage({ route }: { route: Route }) {
     [contexts, live.data, settings, nowSec],
   )
 
+  const histories = useMemo(() => live.data.flatMap((d) => d.history ?? []), [live.data])
   const all = [...proposals, ...pairs]
   const triggered = all.filter((p) => p.triggered)
   const fallback = (selectedAsset && (all.find((p) => p.assets.includes(selectedAsset) && p.triggered) ?? all.find((p) => p.assets.includes(selectedAsset)))) || triggered[0] || all[0]
@@ -134,6 +136,16 @@ export function StrategyPage({ route }: { route: Route }) {
           <p className="caption"># fills at the live bid/ask · greeks per unit · stress is an instant shock</p>
         </div>
         {selected ? <ProposalView p={selected} theme={theme} /> : <div className="plot short placeholder"><span>{'> no candidate trades yet'}<span className="cursor" aria-hidden="true" /></span></div>}
+      </section>
+
+      <section className="panel">
+        <div className="pane-head">
+          <h2>
+            <span className="pane-index">[4]</span> backtest::sleeves
+          </h2>
+          <p className="caption"># every sleeve replayed day by day on the reconstructed history, using only data available at the time</p>
+        </div>
+        {histories.length ? <BacktestPanel histories={histories} theme={theme} /> : <div className="plot short placeholder"><span>{'> loading history'}<span className="cursor" aria-hidden="true" /></span></div>}
       </section>
 
       <p className="footnote">

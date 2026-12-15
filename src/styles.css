@@ -691,3 +691,24 @@ td.advice {
 .controls-note {
   flex-basis: 100%;
 }
+
+.backtest {
+  padding: 4px 12px 12px;
+}
+.pane-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  align-items: flex-end;
+  padding: 8px 0;
+}
+.pane-controls .caption {
+  flex-basis: 100%;
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  vertical-align: middle;
+}

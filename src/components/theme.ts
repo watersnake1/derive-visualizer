@@ -37,7 +37,7 @@ export const TERMINAL_THEME: PlotTheme = {
   marker: '#c4f5cd',
   long: '#2f9bd6',
   short: '#d9771f',
-  categorical: ['#3987e5', '#d95926', '#199e70', '#c98500'],
+  categorical: ['#3987e5', '#d95926', '#199e70', '#c98500', '#9085e9'],
   neutral: '#2a2f2b',
   greekScale: ramp(PHOSPHOR),
   volScale: ramp(AMBER),

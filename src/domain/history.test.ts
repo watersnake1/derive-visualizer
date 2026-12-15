@@ -19,6 +19,13 @@ describe('fitSmile', () => {
     expect(f.bf25).toBeCloseTo(((smile(-k25) + smile(k25)) / 2 - 0.6) * 100, 4)
   })
 
+  it('rejects implausible shapes (fit failures)', () => {
+    const years = 30 / 365
+    // A smile so steep its normalised skew is far beyond anything real.
+    const pts = [-0.2, -0.1, -0.05, 0, 0.05, 0.1, 0.2].map((k) => ({ k, iv: 0.6 - 8 * k, years }))
+    expect(fitSmile(pts)).toBeUndefined()
+  })
+
   it('refuses one-sided or tiny samples', () => {
     expect(fitSmile([0.01, 0.02, 0.03, 0.04].map((k) => ({ k, iv: 0.5, years: 0.1 })))).toBeUndefined()
     expect(fitSmile([{ k: -0.1, iv: 0.5, years: 0.1 }])).toBeUndefined()

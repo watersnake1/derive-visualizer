@@ -86,6 +86,17 @@ export interface SmileFit {
 }
 
 /**
+ * Plausible smile shape: normalised skew (RR25 ÷ ATM) in [−0.35, 1] and wings (BF25 ÷ ATM) in
+ * [−0.05, 0.4]. Across all assets' reconstructed days ~98% fall well inside; the rest are fit failures
+ * from thin or lopsided tape (e.g. a −2.4 skew), which would otherwise poison z-scores and backtests.
+ */
+export function plausibleShape(atm: number, rr25: number | undefined, bf25: number | undefined): boolean {
+  const skew = rr25 === undefined ? 0 : rr25 / (atm * 100)
+  const wing = bf25 === undefined ? 0 : bf25 / (atm * 100)
+  return skew >= -0.35 && skew <= 1 && wing >= -0.05 && wing <= 0.4
+}
+
+/**
  * Weighted least-squares quadratic iv(k) = a + b·k + c·k² for one expiry's points, weighting
  * near-the-money points most. Needs points on both sides of the money.
  */
@@ -115,7 +126,8 @@ export function fitSmile(points: { k: number; iv: number; years: number }[]): Sm
   const [a, b, c] = sol
   if (!(a > 0.03 && a < 5)) return undefined
   const k25 = K25 * a * Math.sqrt(years)
-  return { years, atm: a, rr25: -2 * b * k25 * 100, bf25: c * k25 * k25 * 100 }
+  const fit = { years, atm: a, rr25: -2 * b * k25 * 100, bf25: c * k25 * k25 * 100 }
+  return plausibleShape(fit.atm, fit.rr25, fit.bf25) ? fit : undefined
 }
 
 /** Interpolate expiry fits to a target tenor: ATM in total variance, skew/wings linearly. */
