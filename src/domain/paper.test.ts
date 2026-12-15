@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { black76 } from './black76'
 import { orderFee } from './fees'
-import { closePosition, emptyBook, markPosition, openFromProposal, parseBook, portfolioStress, summarizeBook, withSnapshot } from './paper'
+import { closePosition, emptyBook, exitAlerts, markPosition, openFromProposal, parseBook, portfolioStress, summarizeBook, withSnapshot } from './paper'
 import type { AssetSignals } from './signals'
-import { DEFAULT_SETTINGS, sellVol } from './sleeves'
+import { DEFAULT_SETTINGS, EXITS, sellVol } from './sleeves'
 import type { SviParams } from './svi'
 import type { OptionPoint } from './types'
 
@@ -72,6 +72,21 @@ describe('paper positions', () => {
     const put = m.legs.find((l) => l.leg.name.endsWith('-P') && l.leg.side === 'sell')!
     expect(put.mark).toBeGreaterThan(0) // spot 60 is below the short put strike
     expect(m.alerts).toContain('all legs expired: close to settle')
+  })
+})
+
+describe('exit alerts', () => {
+  const skew = { sleeve: 'skew', openedAt: 0, risk: 1000, debit: 50 } as Parameters<typeof exitAlerts>[0]
+
+  it('stops the skew trade at the shared share of max loss', () => {
+    const stop = -EXITS.skewStop * skew.risk
+    expect(exitAlerts(skew, stop + 1, 20, 0).some((a) => a.startsWith('stop'))).toBe(false)
+    expect(exitAlerts(skew, stop, 20, 0)).toContain(`stop: ${EXITS.skewStop * 100}% of the max loss`)
+  })
+
+  it('closes with the shared days-left rule', () => {
+    expect(exitAlerts(skew, 0, EXITS.closeDaysLeft, 0)).toContain(`${EXITS.closeDaysLeft} days left: close`)
+    expect(exitAlerts(skew, 0, EXITS.closeDaysLeft + 1, 0)).toEqual([])
   })
 })
 

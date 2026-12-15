@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { black76 } from './black76'
 import type { AssetSignals } from './signals'
-import { buyConvexity, calendar, DEFAULT_SETTINGS, relativeValue, sellVol, skewTrade, structurePnl, type AssetContext } from './sleeves'
+import { buyConvexity, calendar, DEFAULT_SETTINGS, EXITS, relativeValue, sellVol, skewTrade, structurePnl, type AssetContext } from './sleeves'
 import type { SviParams } from './svi'
 import type { OptionPoint } from './types'
 
@@ -81,6 +81,8 @@ describe('skew and calendar', () => {
     const p = skewTrade(ctx('X', { skew: { value: 0.3, z: 2 }, realizedSkew: 1 }), DEFAULT_SETTINGS, NOW)!
     expect(p.triggered).toBe(true)
     expect(p.notes.some((n) => n.includes('delta-hedge'))).toBe(true)
+    // the stop the tab shows is the one the backtest and paper book apply
+    expect(p.exits).toContain(`stop at ${EXITS.skewStop * 100}% of the max loss`)
   })
 
   it('calendar sells the front and buys the back at one strike', () => {

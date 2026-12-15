@@ -46,6 +46,25 @@ export interface StrategySettings {
 
 export const DEFAULT_SETTINGS: StrategySettings = { capital: 10_000, riskPct: 2, premiumPct: 0.75 }
 
+/**
+ * Exit rules. The single source for the proposal text, the backtest, the paper/live books and the
+ * keeper, so what the tab promises is what the backtest measured.
+ */
+export const EXITS = {
+  /** Sell vol: take profit once P&L reaches this share of the credit. */
+  sellVolTakeProfit: 0.5,
+  /** Buy convexity: take profit once P&L reaches this multiple of the premium paid (1 = worth 2×). */
+  buyConvexityTakeProfit: 1,
+  /** Sell vol, skew, relative value: close with this many days left on the nearest leg. */
+  closeDaysLeft: 7,
+  /** Skew: stop once the loss reaches this share of the max loss at entry. */
+  skewStop: 0.5,
+  /** Relative value: close once the vol gap has shrunk to this share of the entry gap. */
+  rvGapClose: 0.5,
+} as const
+
+const pct = (x: number) => `${Math.round(x * 100)}%`
+
 export interface Leg {
   asset: string
   point: OptionPoint
@@ -299,7 +318,7 @@ export function sellVol({ signals: s, chain, svis }: AssetContext, settings: Str
       triggered: checks.every((c) => c.ok),
       checks,
       legs,
-      exits: ['take profit at 50% of the credit', 'close with 7 days left', 'close if VRP z falls below 0 or the term structure inverts'],
+      exits: [`take profit at ${pct(EXITS.sellVolTakeProfit)} of the credit`, `close with ${EXITS.closeDaysLeft} days left`, 'close if VRP z falls below 0'],
       notes: ['short 25-delta strangle, long 10-delta wings: loss is capped at wing width − credit'],
     },
     settings,
@@ -347,7 +366,7 @@ export function buyConvexity({ signals: s, chain, svis }: AssetContext, settings
       triggered: checks.every((c) => c.ok),
       checks,
       legs,
-      exits: ['take profit at 2× the premium', 'close at half the time to expiry if not profitable', 'close if VRP z rises back above 0'],
+      exits: [`take profit at ${EXITS.buyConvexityTakeProfit + 1}× the premium`, 'close at half the time to expiry if not profitable', 'close if VRP z rises back above 0'],
       notes: [...notes, 'sized by premium budget, not max loss: the whole premium can be lost'],
     },
     settings,
@@ -385,7 +404,7 @@ export function skewTrade({ signals: s, chain, svis }: AssetContext, settings: S
       triggered: checks.every((c) => c.ok),
       checks,
       legs,
-      exits: ['close when normalised skew falls back to its average (z ≤ 0)', 'close with 7 days left', 'stop at 1.5× the initial net premium against you'],
+      exits: ['close when normalised skew falls back to its average (z ≤ 0)', `close with ${EXITS.closeDaysLeft} days left`, `stop at ${pct(EXITS.skewStop)} of the max loss`],
       notes: [],
     },
     settings,
@@ -423,7 +442,7 @@ export function calendar({ signals: s, chain, svis }: AssetContext, settings: St
       triggered: checks.every((c) => c.ok),
       checks,
       legs,
-      exits: ['close when the front month expires or the term spread normalises (z ≤ 0)', 'stop if spot moves more than one front-month expected move away from the strike'],
+      exits: ['close when the front month expires or the term spread normalises (z ≤ 0)'],
       notes: ['loses if the underlying moves far from the strike before the front expiry (short gamma)'],
     },
     settings,
@@ -497,7 +516,7 @@ export function relativeValue(a: AssetContext, b: AssetContext, correlation: num
       triggered: checks.every((c) => c.ok),
       checks,
       legs,
-      exits: ['close when the gap halves', 'close if the 30-day correlation drops below 0.3', 'close with 7 days left on either leg'],
+      exits: [`close when the gap shrinks to ${pct(EXITS.rvGapClose)} of its entry size`, `close with ${EXITS.closeDaysLeft} days left on either leg`],
       notes: ['stress grid assumes both underlyings move by the same percentage', `long ${C} ATM straddle; short ${R} iron butterfly (ATM straddle with 10-delta wings)`],
       metrics: { gapPct: gap * 100, ...(correlation !== undefined && { correlation }) },
     },

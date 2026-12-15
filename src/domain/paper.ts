@@ -1,7 +1,7 @@
 import { intrinsic } from './black76'
 import { orderFee } from './fees'
 import { parseOptionName } from './instrument'
-import { structurePnl, type Leg, type Proposal, type SleeveId, type StrategySettings, type StressGrid } from './sleeves'
+import { EXITS, structurePnl, type Leg, type Proposal, type SleeveId, type StrategySettings, type StressGrid } from './sleeves'
 import { modelGreeks } from './strikePnl'
 import type { OptionPoint } from './types'
 
@@ -149,29 +149,31 @@ export function markPosition(pos: PaperPosition, quotes: Map<string, OptionPoint
   return { legs, pnlMark, pnlExit, delta, vega, theta, dteMin, alerts: exitAlerts(pos, pnlExit, dteMin, nowSec) }
 }
 
-/** The sleeve's exit rules, evaluated on the live mark (signal-based exits are shown in the signals tab). */
+const pct = (x: number) => `${Math.round(x * 100)}%`
+
+/** The sleeve's exit rules (EXITS in sleeves.ts), evaluated on the live mark (signal-based exits are shown in the signals tab). */
 export function exitAlerts(pos: PaperPosition, pnl: number, dteMin: number, nowSec: number): string[] {
   const out: string[] = []
   const credit = -pos.debit
   const elapsedDays = (nowSec * 1000 - pos.openedAt) / 86_400_000
   switch (pos.sleeve) {
     case 'sellVol':
-      if (credit > 0 && pnl >= 0.5 * credit) out.push('profit target: 50% of the credit')
-      if (dteMin <= 7) out.push('7 days left: close')
+      if (credit > 0 && pnl >= EXITS.sellVolTakeProfit * credit) out.push(`profit target: ${pct(EXITS.sellVolTakeProfit)} of the credit`)
+      if (dteMin <= EXITS.closeDaysLeft) out.push(`${EXITS.closeDaysLeft} days left: close`)
       break
     case 'buyConvexity':
-      if (pnl >= pos.debit) out.push('profit target: 2× the premium')
+      if (pnl >= EXITS.buyConvexityTakeProfit * pos.debit) out.push(`profit target: ${EXITS.buyConvexityTakeProfit + 1}× the premium`)
       if (elapsedDays >= dteMin && pnl <= 0) out.push('half the time gone and not profitable: close')
       break
     case 'skew':
-      if (dteMin <= 7) out.push('7 days left: close')
-      if (pnl <= -0.5 * pos.risk) out.push('stop: half the max loss')
+      if (dteMin <= EXITS.closeDaysLeft) out.push(`${EXITS.closeDaysLeft} days left: close`)
+      if (pnl <= -EXITS.skewStop * pos.risk) out.push(`stop: ${pct(EXITS.skewStop)} of the max loss`)
       break
     case 'calendar':
       if (dteMin <= 0.5) out.push('front month expiring: close')
       break
     case 'relativeValue':
-      if (dteMin <= 7) out.push('7 days left: close')
+      if (dteMin <= EXITS.closeDaysLeft) out.push(`${EXITS.closeDaysLeft} days left: close`)
       break
   }
   if (!Number.isFinite(dteMin)) out.push('all legs expired: close to settle')

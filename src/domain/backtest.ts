@@ -2,7 +2,7 @@ import { black76, normCdf } from './black76'
 import { BASE_FEE, FEE_CAP, TAKER_RATE } from './fees'
 import { dayKey, plausibleShape, type AssetHistory, type SurfacePoint } from './history'
 import { harFit, harPredict, realizedVol, zscore, type HarModel } from './signals'
-import { THRESHOLDS, type SleeveId } from './sleeves'
+import { EXITS, THRESHOLDS, type SleeveId } from './sleeves'
 import type { OptionType } from './types'
 
 /**
@@ -308,12 +308,12 @@ function exitFor(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, day: Day, leg
   const dteFirst = (Math.min(...legs.map((l) => l.expiry)) - day.t) / DAY_MS
   switch (sleeve) {
     case 'sellVol':
-      if (credit > 0 && pnl >= 0.5 * credit) return 'profit target (50% of credit)'
-      if (dteFirst <= 7) return '7 days left'
+      if (credit > 0 && pnl >= EXITS.sellVolTakeProfit * credit) return `profit target (${EXITS.sellVolTakeProfit * 100}% of credit)`
+      if (dteFirst <= EXITS.closeDaysLeft) return `${EXITS.closeDaysLeft} days left`
       if (day.vrpZ !== undefined && day.vrpZ < 0) return 'VRP z below 0'
       return undefined
     case 'buyConvexity':
-      if (pnl >= risk) return 'profit target (2× premium)'
+      if (pnl >= EXITS.buyConvexityTakeProfit * risk) return `profit target (${EXITS.buyConvexityTakeProfit + 1}× premium)`
       // Half the time has gone once the time elapsed is at least the time remaining.
       if ((day.t - entryT) / DAY_MS >= dteFirst && pnl <= 0) return 'half the time gone, not profitable'
       if (dteFirst <= 0) return 'expiry'
@@ -321,8 +321,8 @@ function exitFor(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, day: Day, leg
       return undefined
     case 'skew':
       if (day.skewZ !== undefined && day.skewZ <= 0) return 'skew normalised'
-      if (dteFirst <= 7) return '7 days left'
-      if (pnl <= -0.5 * risk) return 'stop (half the max loss)'
+      if (dteFirst <= EXITS.closeDaysLeft) return `${EXITS.closeDaysLeft} days left`
+      if (pnl <= -EXITS.skewStop * risk) return `stop (${EXITS.skewStop * 100}% of max loss)`
       return undefined
     case 'calendar':
       if (dteFirst <= 0) return 'front expiry'
@@ -473,7 +473,7 @@ export function runPair(a: string, b: string, daysA: Day[], daysB: Day[], params
     if (open) {
       const dte = (Math.min(...open.legs.map((l) => l.expiry)) - da.t) / DAY_MS
       const reason =
-        gap !== undefined && Math.abs(gap) <= Math.abs(open.gap) / 2 ? 'gap halved' : dte <= 7 ? '7 days left' : i === joint.length - 1 ? 'end of data' : undefined
+        gap !== undefined && Math.abs(gap) <= Math.abs(open.gap) * EXITS.rvGapClose ? 'gap closed' : dte <= EXITS.closeDaysLeft ? `${EXITS.closeDaysLeft} days left` : i === joint.length - 1 ? 'end of data' : undefined
       if (reason) {
         let pnl = 0
         let costs = open.costs
