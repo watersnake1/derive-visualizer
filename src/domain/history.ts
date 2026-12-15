@@ -46,6 +46,49 @@ export interface AssetHistory {
   funding: { t: number[]; r: number[] }
   surface: SurfacePoint[]
   flow: FlowPoint[]
+  /** Daily snapshot of quote quality, recorded live (there is no history of quotes to backfill). */
+  quotes?: QuotePoint[]
+}
+
+/**
+ * Near-the-money quote quality at one moment: what it actually costs to trade. Backtests assume a
+ * flat spread per leg; this is the measured one.
+ */
+export interface QuotePoint {
+  d: string
+  /** Snapshot time (ms). */
+  t: number
+  /** Near-the-money options listed (3–45 days, within ±0.5σ√T of the forward). */
+  near: number
+  /** Of those, how many have both a bid and an ask. */
+  twoSided: number
+  /** Median bid–ask spread in vol points, 3–14 days and 15–45 days. */
+  spreadFront?: number
+  spreadMonth?: number
+  /** Median size at the touch (smaller of bid and ask), in contracts and USD of underlying. */
+  depthContracts?: number
+  depthUsd?: number
+}
+
+export function quoteSnapshot(chain: { dte: number; strike: number; forward: number; markIv: number; tYears: number; bidIv: number; askIv: number; bid: number; ask: number; bidSize: number; askSize: number; index: number }[], nowMs: number): QuotePoint | undefined {
+  const near = chain.filter((p) => p.dte >= 3 && p.dte <= 45 && p.markIv > 0 && Math.abs(Math.log(p.strike / p.forward)) <= 0.5 * p.markIv * Math.sqrt(p.tYears))
+  if (!near.length) return undefined
+  const two = near.filter((p) => p.bid > 0 && p.ask > 0 && p.askIv > p.bidIv && p.bidIv > 0)
+  const spreads = (lo: number, hi: number) => two.filter((p) => p.dte >= lo && p.dte <= hi).map((p) => (p.askIv - p.bidIv) * 100)
+  const r = (x: number, dp = 2) => Number(x.toFixed(dp))
+  const front = spreads(3, 14)
+  const month = spreads(15, 45)
+  const depth = two.map((p) => Math.min(p.bidSize, p.askSize))
+  return {
+    d: dayKey(nowMs),
+    t: nowMs,
+    near: near.length,
+    twoSided: two.length,
+    spreadFront: front.length ? r(median(front)) : undefined,
+    spreadMonth: month.length ? r(median(month)) : undefined,
+    depthContracts: depth.length ? r(median(depth), 4) : undefined,
+    depthUsd: depth.length ? Math.round(median(depth) * two[0]!.index) : undefined,
+  }
 }
 
 export const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10)

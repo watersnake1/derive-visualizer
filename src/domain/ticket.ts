@@ -1,5 +1,5 @@
 import { orderFee } from './fees'
-import { bucketOf, LIMITS, type PaperBook } from './paper'
+import { bucketOf as defaultBucketOf, LIMITS, type PaperBook } from './paper'
 import { THRESHOLDS, type Check, type Proposal, type StrategySettings } from './sleeves'
 
 /**
@@ -54,7 +54,15 @@ export function roundToTick(price: number, tick: number, side: 'buy' | 'sell'): 
   return Number((n * tick).toFixed(10))
 }
 
-export function buildTicket(p: Proposal, units: number, specs: Map<string, InstrumentSpec>, settings: StrategySettings, journal: PaperBook): Ticket {
+/** `bucketOf` groups assets for the concentration limit (default: all crypto majors as one bucket). */
+export function buildTicket(
+  p: Proposal,
+  units: number,
+  specs: Map<string, InstrumentSpec>,
+  settings: StrategySettings,
+  journal: PaperBook,
+  bucketOf: (asset: string) => string = defaultBucketOf,
+): Ticket {
   const legs: TicketLeg[] = p.legs.map((l, i) => {
     const e = p.execution[i]!
     const spec = specs.get(l.point.name) ?? { tick: 0, step: 0, min: 0 }

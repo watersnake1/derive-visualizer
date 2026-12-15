@@ -3,7 +3,8 @@
  *  - daily index closes (up to ~3 years) and perp funding,
  *  - a daily 7d/30d vol-surface summary reconstructed from the option tape's mark prices,
  *  - daily taker flow,
- *  - today's exact point from Derive's live SVI fits.
+ *  - today's exact point from Derive's live SVI fits,
+ *  - a snapshot of near-the-money quote quality (spread, two-sided share, depth at the touch).
  * Re-running merges into the existing file, so a short `--days` window refreshes recent days only.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -15,12 +16,14 @@ import {
   markPoints,
   mergeByDay,
   mergeSurface,
+  quoteSnapshot,
   surfaceFromMarks,
   surfaceFromSvi,
   STRATEGY_ASSETS,
   type AssetHistory,
 } from '../src/domain/history'
 import { sviFromFeed } from '../src/domain/svi'
+import { fetchChain } from './chain'
 import { call, pool } from './derive'
 
 export const OUT_DIR = join(process.cwd(), 'public', 'data', 'history')
@@ -69,11 +72,12 @@ export async function updateAsset(asset: string, days: number, nowMs = Date.now(
   const prev: AssetHistory | undefined = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
 
   const nowSec = Math.floor(nowMs / 1000)
-  const [candles, funding, rows, feeds] = await Promise.all([
+  const [candles, funding, rows, feeds, live] = await Promise.all([
     call('get_index_chart_data', { currency: asset, start_timestamp: nowSec - SPOT_YEARS * 365 * 86_400, end_timestamp: nowSec, period: 86_400 }, candlesSchema),
     call('get_funding_rate_history', { instrument_name: `${asset}-PERP`, start_timestamp: nowMs - SPOT_YEARS * 365 * DAY_MS, end_timestamp: nowMs, period: 86_400 }, fundingSchema).catch(() => ({ funding_rate_history: [] })),
     fetchTape(asset, days, nowMs),
     call('get_latest_signed_feeds', { currency: asset }, signedFeedsSchema).catch(() => ({ vol_data: {} as Record<string, never> })),
+    fetchChain(asset, nowMs).catch(() => undefined),
   ])
 
   const spot = [...candles].sort((a, b) => a.timestamp - b.timestamp)
@@ -84,6 +88,8 @@ export async function updateAsset(asset: string, days: number, nowMs = Date.now(
   let surface = mergeSurface(prev?.surface ?? [], surfaceFromMarks(markPoints(rows)))
   if (sviPoint) surface = mergeSurface(surface, [sviPoint])
   const flow = mergeByDay(prev?.flow ?? [], flowFromTrades(rows))
+  const snap = live ? quoteSnapshot(live.chain, nowMs) : undefined
+  const quotes = mergeByDay(prev?.quotes ?? [], snap ? [snap] : [])
 
   const history: AssetHistory = {
     asset,
@@ -98,6 +104,7 @@ export async function updateAsset(asset: string, days: number, nowMs = Date.now(
       bf25: p.bf25 === undefined ? undefined : round(p.bf25, 4),
     })),
     flow: flow.map((f) => ({ ...f, netPremium: round(f.netPremium), callPremium: round(f.callPremium), putPremium: round(f.putPremium), netVega: round(f.netVega), notional: round(f.notional) })),
+    quotes,
   }
   mkdirSync(OUT_DIR, { recursive: true })
   writeFileSync(file, JSON.stringify(history))
@@ -112,8 +119,9 @@ export async function run(argv: string[]) {
     try {
       const h = await updateAsset(asset, days)
       const sviDays = h.surface.filter((p) => p.source === 'svi').length
+      const q = h.quotes?.at(-1)
       console.log(
-        `${asset.padEnd(6)} spot ${h.spot.c.length}d · surface ${h.surface.length}d (${sviDays} svi) · flow ${h.flow.length}d · funding ${h.funding.r.length}d · ${((Date.now() - t0) / 1000).toFixed(1)}s`,
+        `${asset.padEnd(6)} spot ${h.spot.c.length}d · surface ${h.surface.length}d (${sviDays} svi) · flow ${h.flow.length}d · funding ${h.funding.r.length}d · quotes ${h.quotes?.length ?? 0}d${q ? ` (spread ${q.spreadFront ?? '–'}/${q.spreadMonth ?? '–'} pts, ${q.twoSided}/${q.near} two-sided)` : ''} · ${((Date.now() - t0) / 1000).toFixed(1)}s`,
       )
     } catch (err) {
       console.error(`${asset}: ${(err as Error).message}`)

@@ -6,7 +6,7 @@
  *   pnpm keeper:config --json     # full canonical JSON per vault
  */
 import { canonicalConfig, canonicalJson, configHash, vaultKey } from './config'
-import { VAULTS } from './vaults'
+import { VAULTS } from '../../src/domain/vaults'
 
 const json = process.argv.includes('--json')
 for (const v of Object.values(VAULTS)) {

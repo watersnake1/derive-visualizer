@@ -3,21 +3,25 @@
  * a paper book and a decision journal, but sends no orders. That forward record is what the go-live
  * gate (≥ 8 weeks positive after costs) is judged on.
  *
- *   pnpm keeper                       # both vaults, every 5 minutes
+ *   pnpm keeper                       # both vaults, every 5 minutes, plus the daily recorder
  *   pnpm keeper --once --vault PRIME  # one cycle
  *   pnpm keeper --root --vault PRIME --day 2026-12-15   # that day's DecisionLog root
+ *   pnpm keeper --fills [--days 30]   # would resting at the model price have filled?
  *
- * Env: KEEPER_NAV (paper NAV per vault, default 10000), KEEPER_DATA_DIR,
- *      REGISTRY_ADDRESS + L1_RPC_URL (optional: check the on-chain params hash each cycle).
+ * Env: KEEPER_NAV (paper NAV per vault, default 10000), KEEPER_DATA_DIR, KEEPER_NO_RECORD=1 (skip the
+ *      daily recorder), REGISTRY_ADDRESS + L1_RPC_URL (optional: check the on-chain params hash).
  */
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { dayKey } from '../../src/domain/history'
+import { fillStats, runCycle, type AssetMarket, type Decision } from '../../src/domain/vaultCycle'
+import { VAULTS, type VaultSpec } from '../../src/domain/vaults'
 import { pool } from '../../scripts/derive'
+import { run as recordHistory } from '../../scripts/historyJob'
 import { configHash, vaultKey } from './config'
-import { runCycle, type Decision } from './cycle'
-import { loadMarket, type AssetMarket } from './market'
+import { loadMarket } from './market'
 import { checkRegistry } from './registry'
-import { appendDecisions, dayRoot, journalPath, journalRecords, loadState, saveState } from './store'
-import { VAULTS, type VaultSpec } from './vaults'
+import { appendDecisions, DATA_DIR, dayRoot, journalPath, journalRecords, loadState, saveState } from './store'
 
 function arg(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(`--${name}`)
@@ -47,8 +51,31 @@ if (argv.includes('--root')) {
   process.exit(0)
 }
 
+if (argv.includes('--fills')) {
+  const days = Number(arg(argv, 'days') ?? 30)
+  const records: Decision[] = []
+  for (const v of vaults)
+    for (let i = 0; i < days; i++) records.push(...journalRecords(v.name, dayKey(Date.now() - i * 86_400_000)).map((l) => JSON.parse(l) as Decision))
+  const rows = fillStats(records, (d) => `${d.vault} ${d.assets?.[0]} ${d.fill!.stage}`).sort((a, b) => a.key.localeCompare(b.key))
+  if (!rows.length) console.log(`no resolved shadow orders in the last ${days} days`)
+  for (const r of rows)
+    console.log(`${r.key.padEnd(22)} ${String(r.filled).padStart(4)}/${String(r.orders).padEnd(4)} filled (${((100 * r.filled) / r.orders).toFixed(0)}%) · median wait ${r.medianWaitMin ?? '–'} min · spread saved $${r.savedUsd.toFixed(2)}`)
+  process.exit(0)
+}
+
 const BASE_NAV = Number(process.env.KEEPER_NAV ?? 10_000)
 const INTERVAL_MS = Number(arg(argv, 'interval') ?? 300) * 1000
+
+/** Once per UTC day: refresh every history file (surface, flow, quote snapshot) on this host. */
+async function dailyRecord(nowMs: number) {
+  if (process.env.KEEPER_NO_RECORD) return
+  const marker = join(DATA_DIR, 'recorder', `${dayKey(nowMs)}.done`)
+  if (existsSync(marker)) return
+  console.log(`recorder: refreshing history for ${dayKey(nowMs)}`)
+  await recordHistory(['--days', '3'])
+  mkdirSync(join(DATA_DIR, 'recorder'), { recursive: true })
+  writeFileSync(marker, new Date().toISOString())
+}
 
 async function cycle(v: VaultSpec) {
   const nowMs = Date.now()
@@ -86,21 +113,23 @@ function report(v: VaultSpec, decisions: Decision[], hash: string, registry: boo
     if (d.kind === 'open') console.log(`  OPEN  ${d.id}  ${d.ticket?.legs.map((l) => `${l.side} ${l.amount} ${l.name} @ ${l.limitPrice}`).join(', ')}`)
     if (d.kind === 'close') console.log(`  CLOSE ${d.id}  ${d.reason}  P&L ${d.pnl?.toFixed(2)}`)
     if (d.kind === 'skip') console.log(`  skip  ${d.id}  ${d.reason}`)
+    if (d.kind === 'fill') console.log(`  fill  ${d.fill!.filled ? 'yes' : 'no '} ${d.fill!.stage} ${d.fill!.side} ${d.fill!.name} @ ${d.fill!.limit} (touch ${d.fill!.touch}, ${d.fill!.waitMin} min)`)
   }
 }
 
-async function loop() {
-  for (;;) {
-    for (const v of vaults) {
-      try {
-        await cycle(v)
-      } catch (err) {
-        console.error(`[${v.name}] cycle failed: ${(err as Error).stack ?? err}`)
-      }
+for (;;) {
+  try {
+    await dailyRecord(Date.now())
+  } catch (err) {
+    console.error(`recorder failed: ${(err as Error).message}`)
+  }
+  for (const v of vaults) {
+    try {
+      await cycle(v)
+    } catch (err) {
+      console.error(`[${v.name}] cycle failed: ${(err as Error).stack ?? err}`)
     }
-    if (argv.includes('--once')) return
-    await new Promise((r) => setTimeout(r, INTERVAL_MS))
   }
+  if (argv.includes('--once')) break
+  await new Promise((r) => setTimeout(r, INTERVAL_MS))
 }
-
-await loop()

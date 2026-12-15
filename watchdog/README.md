@@ -2,7 +2,7 @@
 
 An independent monitor for the vault subaccounts. It runs on a different host from the keeper, with its own key (the controller's `GUARDIAN_ROLE`).
 
-It looks only at what Derive reports for each subaccount: `margin_watch`, plus the subaccount's fills from `get_trade_history`. It never reads the keeper's state, so a keeper bug or a stolen keeper key still shows up. When the registry is configured, it reads each vault's subaccount and allowlist from `StrategyRegistry.params`. Otherwise it uses `PRIME_SUBACCOUNT` / `RWA_SUBACCOUNT` and the keeper's vault list.
+It looks only at what Derive reports for each subaccount: `margin_watch`, plus the subaccount's fills from `get_trade_history`. It never reads the keeper's state, so a keeper bug or a stolen keeper key still shows up. When the registry is configured, it reads each vault's subaccount and allowlist from `StrategyRegistry.params`. Otherwise it uses `PRIME_SUBACCOUNT` / `RWA_SUBACCOUNT` and the vault list in `src/domain/vaults.ts`.
 
 | Check | Trips when |
 |---|---|

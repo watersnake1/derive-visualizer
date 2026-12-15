@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dayKey } from '../../src/domain/history'
 import { canonicalJson } from './config'
-import { emptyState, type Decision, type KeeperState } from './cycle'
+import { emptyState, type Decision, type KeeperState } from '../../src/domain/vaultCycle'
 import { merkleRoot } from './merkle'
 
 /**

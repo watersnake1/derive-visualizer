@@ -1,5 +1,5 @@
-import { LIMITS } from '../../src/domain/paper'
-import { DEFAULT_SETTINGS, RV_PAIRS, type SleeveId } from '../../src/domain/sleeves'
+import { LIMITS } from './paper'
+import { DEFAULT_SETTINGS, RV_PAIRS, type SleeveId } from './sleeves'
 
 /**
  * The two vaults. Each maps to one Derive risk universe (one subaccount → one manager → one
@@ -21,7 +21,15 @@ export interface VaultSpec {
   maxBucketShareBps: number
   /** Share of NAV kept in USDC so withdrawals never force an unwind. */
   liquidityBufferBps: number
+  /**
+   * Concentration buckets: no bucket may hold more than maxBucketShareBps of open risk. Every
+   * vault buckets per asset, so PRIME can hold BTC and ETH trades side by side (the strategy tab,
+   * spanning 12 assets, still treats all crypto as one bucket).
+   */
+  buckets: Readonly<Record<string, string>>
 }
+
+export const bucketIn = (v: VaultSpec) => (asset: string) => v.buckets[asset] ?? asset
 
 const ALL_SLEEVES: TradeSleeve[] = ['sellVol', 'buyConvexity', 'skew', 'calendar', 'relativeValue']
 const bps = (pct: number) => Math.round(pct * 100)
@@ -38,6 +46,7 @@ function vault(name: VaultSpec['name'], managerId: number, assets: string[]): Va
     maxOpenRiskBps: bps(LIMITS.maxOpenRiskPct),
     maxBucketShareBps: bps(LIMITS.maxBucketShare * 100),
     liquidityBufferBps: 2000,
+    buckets: Object.fromEntries(assets.map((a) => [a, a])),
   }
 }
 

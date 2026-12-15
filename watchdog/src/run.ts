@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { marginWatchSchema, tradesPageSchema, type Trade } from '../../src/api/schemas'
 import { call } from '../../scripts/derive'
-import { VAULTS } from '../../keeper/src/vaults'
+import { VAULTS } from '../../src/domain/vaults'
 import { guardian, registryTarget, type VaultTarget } from './chain'
 import { evaluate, type NavPoint } from './checks'
 

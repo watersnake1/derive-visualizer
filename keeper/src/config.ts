@@ -1,7 +1,7 @@
 import { keccak256, stringToBytes, type Hex } from 'viem'
 import { BASE_FEE, FEE_CAP, TAKER_RATE } from '../../src/domain/fees'
 import { EXITS, THRESHOLDS } from '../../src/domain/sleeves'
-import type { VaultSpec } from './vaults'
+import type { VaultSpec } from '../../src/domain/vaults'
 
 /**
  * The keeper's full configuration as one canonical JSON document. Its keccak256 is the
@@ -20,6 +20,7 @@ export function canonicalConfig(v: VaultSpec) {
     sleeves: v.sleeves,
     sizing: { riskBps: v.riskBps, premiumBps: v.premiumBps },
     limits: { maxOpenRiskBps: v.maxOpenRiskBps, maxBucketShareBps: v.maxBucketShareBps, liquidityBufferBps: v.liquidityBufferBps },
+    buckets: v.buckets,
     thresholds: THRESHOLDS,
     exits: EXITS,
     fees: { baseFee: BASE_FEE, takerRate: TAKER_RATE, feeCap: FEE_CAP },
