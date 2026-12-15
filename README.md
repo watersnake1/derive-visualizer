@@ -59,6 +59,26 @@ summary tiles (premium bought/sold, put/call, net delta and vega), a strike × t
 with the index, premium by strike for calls and puts, net premium and vega by expiry, implied vol
 paid vs mark at the moment of each trade (order book vs RFQ), and the tape itself. Wallets are not shown.
 
+## Strategy research data (`public/data/history`)
+
+The strategy tab reads per-asset history files built from Derive's public API:
+
+- daily index closes (up to ~3 years) and perp funding,
+- a daily 7d/30d vol-surface summary (ATM vol, 25-delta risk reversal and butterfly) reconstructed
+  from the option tape — every trade carries Derive's mark price at that moment, which is inverted to
+  implied vol and fitted per expiry,
+- daily taker flow (premium bought/sold, put/call, net vega),
+- an exact daily point from Derive's live SVI fits whenever the recorder runs.
+
+```bash
+pnpm backfill --days 180            # rebuild everything (a few minutes)
+pnpm record                         # refresh the last 3 days + today's SVI point
+pnpm backfill --assets BTC --days 30
+```
+
+`.github/workflows/record-history.yml` runs the recorder from the Actions tab and commits the result;
+add a `schedule` trigger there to record daily.
+
 ## Run
 
 ```bash

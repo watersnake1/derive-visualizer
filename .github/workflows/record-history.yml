@@ -1,0 +1,37 @@
+# Refreshes public/data/history (the strategy tab's research data) and commits the result.
+# Manual by default: run it from the Actions tab. To record daily, add a schedule trigger, e.g.
+#   schedule:
+#     - cron: '15 0 * * *'
+name: record-history
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Days of option tape to (re)process
+        default: '3'
+
+permissions:
+  contents: write
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm record --days ${{ github.event.inputs.days || '3' }}
+      - name: Commit updated history
+        run: |
+          git config user.name "history-recorder"
+          git config user.email "history-recorder@users.noreply.github.com"
+          git add public/data/history
+          git diff --cached --quiet || git commit -m "Update strategy history data"
+          git push
