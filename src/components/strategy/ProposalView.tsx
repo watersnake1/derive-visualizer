@@ -2,16 +2,22 @@ import { formatPrice, formatUsd, priceDecimals } from '../../domain/format'
 import { expiryLabel } from '../../domain/instrument'
 import { SLEEVE_INFO, type Proposal } from '../../domain/sleeves'
 import type { PlotTheme } from '../theme'
-import { useState } from 'react'
 import { signed } from './heat'
 import { StressTable } from './StressTable'
 
 const sig = (x: number, p = 4) => Number(x.toPrecision(p)).toLocaleString('en-US', { maximumFractionDigits: 8 })
 
-export function ProposalView({ p, theme, onPaperTrade }: { p: Proposal; theme: PlotTheme; onPaperTrade?: (units: number) => void }) {
+interface Props {
+  p: Proposal
+  theme: PlotTheme
+  /** Units chosen for paper/live trading (defaults to the suggested size). */
+  units: number
+  onUnits: (units: number) => void
+  onPaperTrade?: (units: number) => void
+}
+
+export function ProposalView({ p, theme, units: qty, onUnits, onPaperTrade }: Props) {
   const credit = p.debit < 0
-  const [units, setUnits] = useState<number>()
-  const qty = units ?? p.units
   return (
     <div className="proposal">
       <div className="proposal-head">
@@ -62,7 +68,7 @@ export function ProposalView({ p, theme, onPaperTrade }: { p: Proposal; theme: P
           <label className="field">
             <span className="field-label">--units</span>
             <span className="num-input">
-              <input type="number" min={0} step="any" value={qty} onChange={(e) => setUnits(Math.max(0, Number(e.target.value) || 0))} />
+              <input type="number" min={0} step="any" value={qty} onChange={(e) => onUnits(Math.max(0, Number(e.target.value) || 0))} />
             </span>
           </label>
           <button type="button" className="refresh" disabled={!(qty > 0) || p.legs.some((l) => l.indicative)} onClick={() => onPaperTrade(qty)}>

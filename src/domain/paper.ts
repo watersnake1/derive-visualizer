@@ -67,6 +67,20 @@ export function openFromProposal(p: Proposal, units: number, nowMs: number): Pap
   }
 }
 
+/** Open a journal position at the prices actually obtained (one per leg, in leg order), with fees. */
+export function openWithFills(p: Proposal, units: number, fills: { amount: number; price: number }[], nowMs: number): PaperPosition {
+  const base = openFromProposal(p, units, nowMs)
+  const legs = base.legs.map((l, i) => {
+    const f = fills[i] ?? { amount: l.qty, price: l.entryPrice }
+    return { ...l, qty: f.amount, entryPrice: f.price, entryFee: orderFee(p.legs[i]!.point.index, f.price, f.amount) }
+  })
+  const debit = legs.reduce((s, l) => s + (l.side === 'buy' ? 1 : -1) * l.qty * l.entryPrice, 0)
+  // Amounts round to each instrument's step, so scale units and risk to what actually filled.
+  const filledUnits = p.legs[0]!.qty > 0 ? (fills[0]?.amount ?? base.legs[0]!.qty) / p.legs[0]!.qty : units
+  const scale = units > 0 ? filledUnits / units : 1
+  return { ...base, id: `live:${base.id}`, legs, debit, units: Number(filledUnits.toPrecision(6)), risk: base.risk * scale }
+}
+
 export interface LegMark {
   leg: PaperLeg
   point?: OptionPoint

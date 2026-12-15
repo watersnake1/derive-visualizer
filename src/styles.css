@@ -733,3 +733,22 @@ dd.up {
 dd.down {
   color: var(--red);
 }
+
+.cell-input {
+  width: 96px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 1px 4px;
+  text-align: right;
+}
+.ticket-text {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--border-bright);
+  color: var(--text);
+  white-space: pre;
+  overflow-x: auto;
+  font-size: 12px;
+}

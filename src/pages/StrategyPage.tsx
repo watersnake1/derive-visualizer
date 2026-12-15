@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
-import { usePaperBook } from '../api/paperBook'
+import { LIVE_KEY, usePaperBook } from '../api/paperBook'
 import { useHistoryIndex, useStrategyData } from '../api/strategy'
-import { openFromProposal } from '../domain/paper'
+import { openFromProposal, openWithFills } from '../domain/paper'
 import { computeSignals, returnCorrelation, type AssetSignals } from '../domain/signals'
 import { DEFAULT_SETTINGS, proposalsFor, relativeValue, RV_PAIRS, SLEEVE_INFO, type AssetContext, type Proposal, type StrategySettings } from '../domain/sleeves'
 import { StatusBar } from '../components/StatusBar'
 import { TerminalHeader } from '../components/TerminalHeader'
 import { BacktestPanel } from '../components/strategy/BacktestPanel'
 import { PaperPanel } from '../components/strategy/PaperPanel'
+import { TicketPanel } from '../components/strategy/TicketPanel'
 import { ProposalView } from '../components/strategy/ProposalView'
 import { SignalHeatmap } from '../components/strategy/SignalHeatmap'
 import { SleeveMatrix } from '../components/strategy/SleeveMatrix'
@@ -65,6 +66,8 @@ export function StrategyPage({ route }: { route: Route }) {
 
   const histories = useMemo(() => live.data.flatMap((d) => d.history ?? []), [live.data])
   const [book, updateBook] = usePaperBook()
+  const [journal, updateJournal] = usePaperBook(LIVE_KEY)
+  const [unitsById, setUnitsById] = useState<Record<string, number>>({})
   const quotes = useMemo(() => new Map(live.data.flatMap((d) => d.chain.map((p) => [p.name, p] as const))), [live.data])
   const spots = useMemo(
     () => new Map(live.data.flatMap((d) => { const s = d.chain[0]?.index ?? d.history?.spot.c.at(-1); return s === undefined ? [] : [[d.asset, s] as const] })),
@@ -75,6 +78,7 @@ export function StrategyPage({ route }: { route: Route }) {
   const fallback = (selectedAsset && (all.find((p) => p.assets.includes(selectedAsset) && p.triggered) ?? all.find((p) => p.assets.includes(selectedAsset)))) || triggered[0] || all[0]
   const selected: Proposal | undefined = all.find((p) => p.id === selectedId) ?? fallback
   const loading = live.loaded < live.total
+  const units = selected ? (unitsById[selected.id] ?? selected.units) : 0
 
   return (
     <div className="app">
@@ -146,10 +150,11 @@ export function StrategyPage({ route }: { route: Route }) {
         </div>
         {selected ? (
           <ProposalView
-            key={selected.id}
             p={selected}
             theme={theme}
-            onPaperTrade={(units) => updateBook((b) => ({ ...b, positions: [...b.positions, openFromProposal(selected, units, Date.now())] }))}
+            units={units}
+            onUnits={(u) => setUnitsById({ ...unitsById, [selected.id]: u })}
+            onPaperTrade={(u) => updateBook((b) => ({ ...b, positions: [...b.positions, openFromProposal(selected, u, Date.now())] }))}
           />
         ) : <div className="plot short placeholder"><span>{'> no candidate trades yet'}<span className="cursor" aria-hidden="true" /></span></div>}
       </section>
@@ -172,6 +177,37 @@ export function StrategyPage({ route }: { route: Route }) {
           <p className="caption"># paper positions marked to the live chain · exit alerts follow each sleeve&apos;s rules · limits: open risk ≤ 10% of capital, ≤ 60% in one bucket</p>
         </div>
         <PaperPanel book={book} update={updateBook} quotes={quotes} spots={spots} nowMs={nowMs} settings={settings} theme={theme} />
+      </section>
+
+      <section className="panel">
+        <div className="pane-head">
+          <h2>
+            <span className="pane-index">[6]</span> execution::ticket
+          </h2>
+          <p className="caption"># the selected trade as exchange-ready orders with a pre-trade checklist · for small, manual live trading</p>
+        </div>
+        {selected ? (
+          <TicketPanel
+            p={selected}
+            units={units}
+            specs={live.specs}
+            settings={settings}
+            journal={journal}
+            onRecord={(fills) => updateJournal((b) => ({ ...b, positions: [...b.positions, openWithFills(selected, units, fills, Date.now())] }))}
+          />
+        ) : (
+          <div className="plot short placeholder"><span>{'> select a trade in [2]'}<span className="cursor" aria-hidden="true" /></span></div>
+        )}
+      </section>
+
+      <section className="panel">
+        <div className="pane-head">
+          <h2>
+            <span className="pane-index">[7]</span> live::journal
+          </h2>
+          <p className="caption"># positions you actually traded, at your recorded fills · marked to the live chain like the paper book · stored in this browser</p>
+        </div>
+        <PaperPanel kind="live journal" book={journal} update={updateJournal} quotes={quotes} spots={spots} nowMs={nowMs} settings={settings} theme={theme} />
       </section>
 
       <p className="footnote">

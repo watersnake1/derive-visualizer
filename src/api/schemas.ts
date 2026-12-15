@@ -12,6 +12,10 @@ export const instrumentSchema = z.object({
   base_fee: num.nullish(),
   taker_fee_rate: num.nullish(),
   mark_price_fee_rate_cap: num.nullish(),
+  // Order constraints.
+  tick_size: num.nullish(),
+  minimum_amount: num.nullish(),
+  amount_step: num.nullish(),
   option_details: z
     .object({
       expiry: z.number(), // unix seconds
@@ -192,4 +196,13 @@ export type Trade = z.infer<typeof tradeSchema>
 export const tradesPageSchema = z.object({
   trades: z.array(tradeSchema),
   pagination: z.object({ num_pages: z.number(), count: z.number() }),
+})
+
+/** public/get_margin: net margin (MtM − requirement) before and after the simulated changes. */
+export const marginSimSchema = z.object({
+  is_valid_trade: z.boolean(),
+  pre_initial_margin: num,
+  post_initial_margin: num,
+  pre_maintenance_margin: num,
+  post_maintenance_margin: num,
 })

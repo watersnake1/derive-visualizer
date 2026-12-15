@@ -77,6 +77,21 @@ bid/ask, max loss, greeks, stress grid, sizing, exits): **sell vol** (iron condo
 (straddle or cheap-wing spread), **skew** (risk reversal), **calendar**, **relative value**
 (vega-neutral pair) and **execution** (every leg checked against Derive's SVI model and the book).
 
+Below the live trades:
+
+- **Backtest**: each sleeve replayed day by day on the reconstructed history with point-in-time signals,
+  priced off each day's smile with spread costs and Derive's fee schedule; results in R with a greek
+  P&L split, plus the execution sleeve's spread-cost sensitivity.
+- **Paper portfolio**: paper trade any proposal at its live fills; positions are marked to the live chain,
+  raise their sleeve's exit alerts, and roll up into portfolio greeks, a stress grid and risk-limit
+  warnings. Stored in the browser, with JSON export/import.
+- **Execution ticket + live journal**: the selected trade as exchange-ready orders (amounts and limits
+  rounded to each instrument's step and tick, post-only vs IOC, fee estimate, RFQ flags), checked against
+  Derive's margin simulator and the portfolio limits. The app never places orders: copy the ticket into
+  Derive, then record the actual fills into a live journal that is marked like the paper book.
+
+This is a research tool, not investment advice.
+
 ## Strategy research data (`public/data/history`)
 
 The strategy tab reads per-asset history files built from Derive's public API:

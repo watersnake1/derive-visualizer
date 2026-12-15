@@ -14,12 +14,20 @@ import { useVaults } from './vaults'
 
 /** The strategy tab watches 12 assets at once, so it refreshes less often than the single-asset pages. */
 const LIVE_REFRESH_MS = 120_000
+/** Expiries fetched at once per currency (×12 currencies): keeps the request burst modest. */
+const TICKER_CONCURRENCY = 4
 const DAY_MS = 86_400_000
 
 export async function fetchHistory(asset: string, signal?: AbortSignal): Promise<AssetHistory> {
   const res = await fetch(`/data/history/${asset}.json`, { signal })
   if (!res.ok) throw new Error(`history for ${asset}: HTTP ${res.status}`)
   return res.json() as Promise<AssetHistory>
+}
+
+export interface InstrumentSpec {
+  tick: number
+  step: number
+  min: number
 }
 
 export interface StrategyAssetData {
@@ -57,7 +65,7 @@ export function useStrategyData() {
       const expiries = tickerExpiries(instruments[i]!.data)
       return {
         queryKey: ['tickers', a, expiries],
-        queryFn: ({ signal }: { signal: AbortSignal }) => fetchTickers(a, expiries, signal),
+        queryFn: ({ signal }: { signal: AbortSignal }) => fetchTickers(a, expiries, signal, TICKER_CONCURRENCY),
         enabled: expiries.length > 0,
         staleTime: LIVE_REFRESH_MS - 5_000,
         refetchInterval: LIVE_REFRESH_MS,
@@ -114,9 +122,18 @@ export function useStrategyData() {
     [tickerStamp, sviStamp, tradeStamp, historyStamp, vaultVega],
   )
 
+  const instrumentStamp = instruments.map((q) => q.dataUpdatedAt).join()
+  const specs = useMemo(() => {
+    const m = new Map<string, InstrumentSpec>()
+    for (const q of instruments)
+      for (const i of q.data ?? []) m.set(i.instrument_name, { tick: i.tick_size ?? 0, step: i.amount_step ?? 0, min: i.minimum_amount ?? 0 })
+    return m
+  }, [instrumentStamp]) // keyed on refresh stamps: useQueries returns new arrays every render
+
   const all = [...histories, ...svis, ...instruments, ...tickers, ...trades]
   return {
     data,
+    specs,
     loaded: data.filter((d) => d.history && d.svis.length && d.chain.length).length,
     total: assets.length,
     fetching: all.some((q) => q.isFetching),

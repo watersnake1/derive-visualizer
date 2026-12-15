@@ -39,12 +39,22 @@ export function useInstruments(currency: string, enabled = true) {
 export const tickerExpiries = (instruments: Instrument[] | undefined) =>
   [...new Set(instruments?.map((i) => expiryDateKey(i.option_details!.expiry)))].sort()
 
-/** One get_tickers call per expiry (options require expiry_date), merged into a single map. */
-export async function fetchTickers(currency: string, expiries: string[], signal?: AbortSignal): Promise<Record<string, Ticker>> {
-  const pages = await Promise.all(
-    expiries.map((expiry_date) => rpc('get_tickers', { currency, instrument_type: 'option', expiry_date }, tickersSchema, signal)),
-  )
-  return Object.assign({}, ...pages.map((p) => p.tickers)) as Record<string, Ticker>
+/**
+ * One get_tickers call per expiry (options require expiry_date), merged into a single map.
+ * `concurrency` caps expiries in flight: the strategy tab loads 12 currencies at once and limits it.
+ */
+export async function fetchTickers(currency: string, expiries: string[], signal?: AbortSignal, concurrency = Infinity): Promise<Record<string, Ticker>> {
+  const out: Record<string, Ticker> = {}
+  const step = Math.max(1, Math.min(concurrency, expiries.length))
+  for (let i = 0; i < expiries.length; i += step) {
+    const pages = await Promise.all(
+      expiries
+        .slice(i, i + step)
+        .map((expiry_date) => rpc('get_tickers', { currency, instrument_type: 'option', expiry_date }, tickersSchema, signal)),
+    )
+    for (const p of pages) Object.assign(out, p.tickers)
+  }
+  return out
 }
 
 export function useTickers(currency: string, instruments: Instrument[] | undefined) {

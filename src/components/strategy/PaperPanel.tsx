@@ -33,6 +33,8 @@ function EquityCurve({ points, theme }: { points: { t: number; pnl: number }[]; 
 }
 
 interface Props {
+  /** "paper" or "live journal": wording only, the mechanics are identical. */
+  kind?: 'paper' | 'live journal'
   book: PaperBook
   update: (fn: (b: PaperBook) => PaperBook) => void
   quotes: Map<string, OptionPoint>
@@ -42,7 +44,7 @@ interface Props {
   theme: PlotTheme
 }
 
-export function PaperPanel({ book, update, quotes, spots, nowMs, settings, theme }: Props) {
+export function PaperPanel({ kind = 'paper', book, update, quotes, spots, nowMs, settings, theme }: Props) {
   const nowSec = nowMs / 1000
   const fileRef = useRef<HTMLInputElement>(null)
   const marks = useMemo(
@@ -67,7 +69,7 @@ export function PaperPanel({ book, update, quotes, spots, nowMs, settings, theme
     const url = URL.createObjectURL(new Blob([JSON.stringify(book, null, 1)], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = `paper-book-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `${kind === 'paper' ? 'paper-book' : 'live-journal'}-${new Date().toISOString().slice(0, 10)}.json`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -124,7 +126,9 @@ export function PaperPanel({ book, update, quotes, spots, nowMs, settings, theme
       )}
 
       {open.length === 0 ? (
-        <p className="caption pane-sub"># no open paper positions: use [ paper trade ] on a trade in [3]</p>
+        <p className="caption pane-sub">
+          {kind === 'paper' ? '# no open paper positions: use [ paper trade ] on a trade in [3]' : '# no live positions recorded: record fills from the ticket in [6]'}
+        </p>
       ) : (
         <div className="table-scroll">
           <table>
@@ -222,7 +226,7 @@ export function PaperPanel({ book, update, quotes, spots, nowMs, settings, theme
         <button type="button" className="refresh" onClick={() => fileRef.current?.click()}>
           [ import ]
         </button>
-        <button type="button" className="refresh" disabled={!book.positions.length} onClick={() => confirm('Delete every paper position and the equity history?') && update(() => emptyBook())}>
+        <button type="button" className="refresh" disabled={!book.positions.length} onClick={() => confirm(`Delete every ${kind} position and the equity history?`) && update(() => emptyBook())}>
           [ reset ]
         </button>
         <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importBook(e.target.files[0])} />
