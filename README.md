@@ -89,6 +89,11 @@ Below the live trades:
   rounded to each instrument's step and tick, post-only vs IOC, fee estimate, RFQ flags), checked against
   Derive's margin simulator and the portfolio limits. The app never places orders: copy the ticket into
   Derive, then record the actual fills into a live journal that is marked like the paper book.
+- **Vault allocation**: what the PRIME and RWA vaults would hold if $100k landed in each right now. It is
+  the keeper's own cycle (`src/domain/vaultCycle.ts`) run once on an empty book with the live data,
+  showing positions, orders (RFQ when larger than the book), max loss, Derive's standard margin, the USDC
+  left over, risk per asset, and why any triggered trade was skipped. It is a snapshot: nothing is tracked
+  over time.
 
 This is a research tool, not investment advice.
 

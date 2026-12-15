@@ -49,6 +49,9 @@ export interface ShadowOrder {
   expiresAt: number
 }
 
+/** The ticket check for size at the touch; for the vaults it routes legs to RFQ instead of blocking. */
+export const BOOK_DEPTH = 'book depth'
+
 /** How long a shadow order rests before it counts as unfilled. */
 export const SHADOW_TTL_MS = 24 * 3_600_000
 
@@ -292,7 +295,8 @@ export function runCycle({ vault, nowMs, nav, markets, state, halted = false, si
     }
     if (openIds().has(p.id)) continue // already holding this trade: nothing to decide
     const ticket = buildTicket(p, p.units, specs, settings, { ...state.book, positions }, bucketOf)
-    const failed = ticket.checks.filter((c) => !c.ok)
+    // Size beyond the top of book is an execution route (RFQ), not a reason to skip the trade.
+    const failed = ticket.checks.filter((c) => !c.ok && c.label !== BOOK_DEPTH)
     if (failed.length) {
       log({ ...base, kind: 'skip', reason: failed.map((c) => `${c.label}: ${c.detail}`).join('; '), ticket: ticketSummary(ticket) })
       continue
@@ -302,7 +306,8 @@ export function runCycle({ vault, nowMs, nav, markets, state, halted = false, si
     tickets.set(pos.id, ticket)
     shadows.push(...entryShadows(pos, p, nowMs))
     if (p.metrics?.gapPct !== undefined) entryGaps[pos.id] = p.metrics.gapPct
-    log({ ...base, kind: 'open', id: pos.id, reason: 'signal on and every ticket check passes', ticket: ticketSummary(ticket) })
+    const rfq = ticket.legs.filter((l) => l.rfq).length
+    log({ ...base, kind: 'open', id: pos.id, reason: `signal on and every ticket check passes${rfq ? `; ${rfq} leg${rfq > 1 ? 's' : ''} larger than the top of book: RFQ` : ''}`, ticket: ticketSummary(ticket) })
   }
 
   const open = positions.filter((p) => p.closedAt === undefined)

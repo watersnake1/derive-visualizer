@@ -9,6 +9,9 @@ import { TerminalHeader } from '../components/TerminalHeader'
 import { BacktestPanel } from '../components/strategy/BacktestPanel'
 import { PaperPanel } from '../components/strategy/PaperPanel'
 import { TicketPanel } from '../components/strategy/TicketPanel'
+import { HYPOTHETICAL_NAV, VaultAllocation } from '../components/strategy/VaultAllocation'
+import { VAULTS } from '../domain/vaults'
+import { formatUsd } from '../domain/format'
 import { ProposalView } from '../components/strategy/ProposalView'
 import { SignalHeatmap } from '../components/strategy/SignalHeatmap'
 import { SleeveMatrix } from '../components/strategy/SleeveMatrix'
@@ -208,6 +211,23 @@ export function StrategyPage({ route }: { route: Route }) {
           <p className="caption"># positions you actually traded, at your recorded fills · marked to the live chain like the paper book · stored in this browser</p>
         </div>
         <PaperPanel kind="live journal" book={journal} update={updateJournal} quotes={quotes} spots={spots} nowMs={nowMs} settings={settings} theme={theme} />
+      </section>
+
+      <section className="panel">
+        <div className="pane-head">
+          <h2>
+            <span className="pane-index">[8]</span> vaults::allocation
+          </h2>
+          <p className="caption">
+            # hypothetical: what each vault would hold if {formatUsd(HYPOTHETICAL_NAV)} landed right now · the keeper&apos;s own cycle on an empty book ·
+            a snapshot, not tracked over time · nothing is traded
+          </p>
+        </div>
+        <div className="vault-alloc-grid">
+          {Object.values(VAULTS).map((v) => (
+            <VaultAllocation key={v.name} vault={v} data={live.data} specs={live.specs} nowMs={nowMs} />
+          ))}
+        </div>
       </section>
 
       <p className="footnote">

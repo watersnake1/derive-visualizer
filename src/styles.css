@@ -752,3 +752,17 @@ dd.down {
   overflow-x: auto;
   font-size: 12px;
 }
+
+/* ── hypothetical vault allocation ─────────────────────────────────────── */
+.vault-alloc-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.5rem;
+}
+.vault-alloc .mono-small {
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+.vault-alloc .checks {
+  margin-top: 0.5rem;
+}

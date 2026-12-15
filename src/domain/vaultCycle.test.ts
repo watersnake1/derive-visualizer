@@ -85,10 +85,18 @@ describe('runCycle', () => {
   })
 
   it('skips trades that fail a ticket check and records why', () => {
+    const noAsk = new Map([['BTC', { ...market('BTC'), chain: market('BTC').chain.map((p) => ({ ...p, ask: 0, askSize: 0 })) }]])
+    const out = runCycle({ vault: TEST_VAULT, nowMs: NOW_MS, nav: 10_000, markets: noAsk, state: emptyState(), signalsFor: (m) => sig(m.asset, cheapVol) })
+    expect(out.state.book.positions).toEqual([])
+    expect(out.decisions.find((d) => d.kind === 'skip')?.reason).toContain('quoted both sides')
+  })
+
+  it('routes size beyond the top of book to RFQ instead of skipping', () => {
     const thin = new Map([['BTC', { ...market('BTC'), chain: market('BTC').chain.map((p) => ({ ...p, bidSize: 0.01, askSize: 0.01 })) }]])
     const out = runCycle({ vault: TEST_VAULT, nowMs: NOW_MS, nav: 10_000, markets: thin, state: emptyState(), signalsFor: (m) => sig(m.asset, cheapVol) })
-    expect(out.state.book.positions).toEqual([])
-    expect(out.decisions.find((d) => d.kind === 'skip')?.reason).toContain('book depth')
+    const opened = out.decisions.find((d) => d.kind === 'open')!
+    expect(opened.reason).toContain('RFQ')
+    expect(opened.ticket!.legs.every((l) => l.rfq)).toBe(true)
   })
 })
 
