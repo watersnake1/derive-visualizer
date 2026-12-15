@@ -12,7 +12,8 @@
     "backfill": "tsx scripts/backfill.ts",
     "record": "tsx scripts/record.ts",
     "keeper": "tsx keeper/src/run.ts",
-    "keeper:config": "tsx keeper/src/printConfig.ts"
+    "keeper:config": "tsx keeper/src/printConfig.ts",
+    "watchdog": "tsx watchdog/src/run.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",

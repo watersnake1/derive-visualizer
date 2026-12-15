@@ -13,5 +13,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["vite.config.ts", "scripts", "keeper/src"]
+  "include": ["vite.config.ts", "scripts", "keeper/src", "watchdog/src"]
 }

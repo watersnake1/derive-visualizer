@@ -122,7 +122,9 @@ not deployed; see [contracts/README.md](contracts/README.md).
 
 `keeper/` runs the same sleeves for both vaults against live data as a dry run. It keeps a paper book
 and a daily decision journal and sends no orders (`pnpm keeper`); see [keeper/README.md](keeper/README.md).
-The web build never imports anything from `contracts/` or `keeper/`.
+`watchdog/` independently checks each vault subaccount (allowlist, fill quality, expiries, 24h drawdown)
+and, when armed with the guardian key, revokes the keeper key and halts the vault; see
+[watchdog/README.md](watchdog/README.md). The web build never imports `contracts/`, `keeper/` or `watchdog/`.
 
 ## Run
 

@@ -16,3 +16,4 @@ contracts/dependencies
 
 # keeper/watchdog runtime state (books, journals)
 keeper/data
+watchdog/data
