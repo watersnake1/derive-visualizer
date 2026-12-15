@@ -1,6 +1,7 @@
 {
   "name": "watchdog",
   "private": true,
+  "license": "UNLICENSED",
   "version": "0.1.0",
   "type": "module",
   "description": "Independent monitor for the vault subaccounts; can revoke the keeper key with the guardian role.",

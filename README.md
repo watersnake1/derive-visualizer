@@ -184,3 +184,9 @@ server forwards it to Derive: the Vite dev/preview server locally (`vite.config.
 Vercel (`vercel.json`).
 
 Tickers refresh every 30s; instruments every 5 minutes.
+
+## License
+
+Proprietary. Copyright (c) 2026 Christian (watersnake1). All rights reserved. The code is public for
+reference only: no right to use, copy, modify, deploy, host or distribute it is granted without written
+permission. See [LICENSE](LICENSE).
