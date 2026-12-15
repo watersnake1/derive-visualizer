@@ -23,17 +23,15 @@ contract GovernanceTest is Test {
     function setUp() public {
         vm.warp(1_800_000_000);
         am = new MockOnchainActionManager();
-        d = new Deploy()
-            .deploy(
-                Deploy.Config({
-                safe: safe,
-                guardian: guardian,
-                operator: operator,
-                reporter: reporter,
-                actionManager: address(am),
-                delay: 48 hours
-            })
-            );
+        Deploy.Config memory c = Deploy.Config({
+            safe: safe,
+            guardian: guardian,
+            operator: operator,
+            reporter: reporter,
+            actionManager: address(am),
+            delay: 48 hours
+        });
+        d = new Deploy().deploy(c);
     }
 
     function viaTimelock(bytes memory call, bytes32 salt) internal {
