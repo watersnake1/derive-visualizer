@@ -112,6 +112,15 @@ pnpm backfill --assets BTC --days 30
 `.github/workflows/record-history.yml` runs the recorder from the Actions tab and commits the result;
 add a `schedule` trigger there to record daily.
 
+## Vault contracts (`contracts/`)
+
+A Foundry project with the L1 contracts for running the strategy as two Derive vaults (PRIME and RWA).
+`CuratorController` owns the vault subaccounts and gives the keeper a session key that can only trade
+and mint/burn shares. `StrategyRegistry` publishes the keeper's parameters behind a 48h timelock.
+`DecisionLog` commits the keeper's daily decisions as Merkle roots. These contracts are not audited and
+not deployed; see [contracts/README.md](contracts/README.md). The web build never imports anything from
+`contracts/`.
+
 ## Run
 
 ```bash

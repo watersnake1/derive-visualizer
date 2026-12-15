@@ -1,0 +1,25 @@
+# Builds and tests the vault contracts. Read-only: no secrets, no deploys, no commits.
+name: contracts
+
+on:
+  push:
+    paths: ['contracts/**', '.github/workflows/contracts.yml']
+  pull_request:
+    paths: ['contracts/**', '.github/workflows/contracts.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  forge:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - run: forge soldeer install
+      - run: forge fmt --check
+      - run: forge build --sizes
+      - run: forge test -vvv

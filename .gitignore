@@ -3,3 +3,13 @@ dist
 *.local
 .vite
 coverage
+
+# secrets: keys live in env vars on the service host only
+.env*
+!.env.example
+
+# foundry
+contracts/out
+contracts/cache
+contracts/broadcast
+contracts/dependencies
