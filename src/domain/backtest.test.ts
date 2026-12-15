@@ -98,3 +98,30 @@ describe('runBacktest', () => {
     }
   })
 })
+
+describe('forecast models', () => {
+  // ~2 years of closes with a vol regime change, and a surface for the last 200 days.
+  const N = 700
+  const t = Array.from({ length: N }, (_, i) => Date.UTC(2025, 0, 1) + i * 86_400_000)
+  let x = 100
+  const c = t.map((_, i) => (x *= Math.exp((i < 400 ? 0.04 : 0.015) * Math.sin(i * 1.7) )))
+  const surface = t.slice(-200).map((ms) => ({ d: new Date(ms).toISOString().slice(0, 10), atm7: 0.5, atm30: 0.5, rr25: 0, bf25: 0.01, n: 3, source: 'svi' as const }))
+  const full = { asset: 'X', generatedAt: 0, spot: { t, c }, funding: { t: [], r: [] }, surface, flow: [] }
+
+  it('debiased HAR uses only outcomes known by each day (no look-ahead)', () => {
+    const cut = N - 60
+    const truncated = { ...full, spot: { t: t.slice(0, cut), c: c.slice(0, cut) }, surface: surface.filter((s) => Date.parse(s.d) < t[cut]!) }
+    const a = buildDays(full, { forecast: 'harDebiased' })
+    const b = buildDays(truncated, { forecast: 'harDebiased' })
+    expect(b.length).toBeGreaterThan(50)
+    const har = buildDays(full)
+    expect(a.filter((d, i) => Math.abs(d.fc! - har[i]!.fc!) > 0.005).length).toBeGreaterThan(50) // the correction is active
+    for (const d of b) expect(a.find((x) => x.d === d.d)!.fc).toBeCloseTo(d.fc!, 12)
+  })
+
+  it('rv30 measures VRP against trailing realised vol; the default stays HAR', () => {
+    const rv = buildDays(full, { forecast: 'rv30' })
+    expect(rv.every((d) => d.fc === d.rv30)).toBe(true)
+    expect(buildDays(full).map((d) => d.fc)).toEqual(buildDays(full, { forecast: 'har' }).map((d) => d.fc))
+  })
+})

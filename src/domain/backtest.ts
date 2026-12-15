@@ -195,9 +195,46 @@ function maxLossAtEntry(day: Day, legs: SimLeg[]): number {
 // ── point-in-time signals ───────────────────────────────────────────────────
 
 const HAR_REFIT_DAYS = 30
+const FORECAST_DAYS = 30
+const BIAS_WINDOW = 90
+
+/**
+ * Which 30-day realised-vol forecast VRP is measured against:
+ *  - har: the HAR model (live default)
+ *  - harDebiased: HAR minus its mean error over the last 90 forecasts whose 30-day outcome is known
+ *  - rv30: trailing 30-day realised vol
+ */
+export type ForecastModel = 'har' | 'harDebiased' | 'rv30'
+
+export interface BuildDaysOptions {
+  forecast?: ForecastModel
+}
+
+/**
+ * Walk-forward HAR forecast errors (forecast − realised over the next 30 days) for every close, each
+ * forecast made from closes up to that day. Undefined where there is no forecast or no outcome yet.
+ */
+export function harErrors(closes: number[]): (number | undefined)[] {
+  const out: (number | undefined)[] = closes.map(() => undefined)
+  let model: HarModel | undefined
+  let fitted = -Infinity
+  for (let k = 0; k + FORECAST_DAYS < closes.length; k++) {
+    const upTo = closes.slice(0, k + 1)
+    if (k - fitted >= HAR_REFIT_DAYS) {
+      model = harFit(upTo) ?? model
+      fitted = k
+    }
+    const fc = model && harPredict(model, upTo)
+    const real = realizedVol(closes.slice(k, k + FORECAST_DAYS + 1), FORECAST_DAYS)
+    if (fc !== undefined && real !== undefined) out[k] = fc - real
+  }
+  return out
+}
 
 /** Align surface history with spot and compute each day's signals from data up to that day only. */
-export function buildDays(h: AssetHistory): Day[] {
+export function buildDays(h: AssetHistory, opts: BuildDaysOptions = {}): Day[] {
+  const forecast = opts.forecast ?? 'har'
+  const errors = forecast === 'harDebiased' ? harErrors(h.spot.c) : []
   const closeByDay = new Map(h.spot.t.map((t, i) => [dayKey(t), i]))
   const days: Day[] = []
   let model: HarModel | undefined
@@ -218,8 +255,15 @@ export function buildDays(h: AssetHistory): Day[] {
       model = harFit(closes) ?? model
       fittedAt = i
     }
-    const fc = (model && harPredict(model, closes)) ?? realizedVol(closes, Math.min(90, closes.length - 1))
+    const har = (model && harPredict(model, closes)) ?? realizedVol(closes, Math.min(90, closes.length - 1))
     const rv30 = realizedVol(closes, 30)
+    let fc = har
+    if (forecast === 'rv30') fc = rv30
+    if (forecast === 'harDebiased' && har !== undefined) {
+      // Only forecasts made ≥ 30 days ago have a known outcome by day i.
+      const known = errors.slice(Math.max(0, i - FORECAST_DAYS - BIAS_WINDOW + 1), Math.max(0, i - FORECAST_DAYS + 1)).filter((e): e is number => e !== undefined)
+      fc = known.length >= 30 ? Math.max(0.05, har - known.reduce((a, e) => a + e, 0) / known.length) : har
+    }
     const vrp = surface.atm30 !== undefined && fc !== undefined ? (surface.atm30 - fc) * 100 : undefined
     const skew = surface.rr25 !== undefined && surface.atm30 ? surface.rr25 / (surface.atm30 * 100) : undefined
     const term = surface.atm7 !== undefined && surface.atm30 !== undefined ? (surface.atm7 - surface.atm30) * 100 : undefined

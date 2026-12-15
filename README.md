@@ -131,6 +131,8 @@ pnpm research --accept "why"          # adopt the current settings as the baseli
 ```
 
 Every run is appended to `research/trials.jsonl`, so the number of variants tried stays on record.
+Hypotheses, tests and results are written up in [research/experiments.md](research/experiments.md), with
+the experiment scripts in `scripts/experiments/`.
 
 ## Vault contracts (`contracts/`)
 
