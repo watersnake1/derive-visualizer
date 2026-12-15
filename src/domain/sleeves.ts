@@ -35,6 +35,8 @@ export const THRESHOLDS = {
   executionCostPts: 2,
 }
 
+export type Thresholds = { -readonly [K in keyof typeof THRESHOLDS]: number }
+
 export interface StrategySettings {
   /** Account size, USD. */
   capital: number
@@ -62,6 +64,8 @@ export const EXITS = {
   /** Relative value: close once the vol gap has shrunk to this share of the entry gap. */
   rvGapClose: 0.5,
 } as const
+
+export type Exits = { -readonly [K in keyof typeof EXITS]: number }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`
 

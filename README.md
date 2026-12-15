@@ -112,6 +112,21 @@ pnpm backfill --assets BTC --days 30
 `.github/workflows/record-history.yml` runs the recorder from the Actions tab and commits the result;
 add a `schedule` trigger there to record daily.
 
+## Strategy research (`pnpm research`)
+
+`src/domain/research.ts` scores settings on non-overlapping 30-day blocks of the backtest, at 1 and 2 vol
+points of spread. The accepted settings live in `research/accepted.json`. `scripts/strategy.regression.test.ts`
+runs with `pnpm test` and fails if the settings in code (`THRESHOLDS`, `EXITS`, each vault's setups) do worse
+than the accepted ones: a lower average, more blocks worse than better, or a deeper worst block.
+
+```bash
+pnpm research                         # per-vault, per-block returns; current vs accepted
+pnpm research --sweep [--weights-only]   # purged, blocked cross-validation over parameter grids
+pnpm research --accept "why"          # adopt the current settings as the baseline
+```
+
+Every run is appended to `research/trials.jsonl`, so the number of variants tried stays on record.
+
 ## Vault contracts (`contracts/`)
 
 A Foundry project with the L1 contracts for running the strategy as two Derive vaults (PRIME and RWA).

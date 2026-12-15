@@ -2,7 +2,7 @@ import { black76, normCdf } from './black76'
 import { BASE_FEE, FEE_CAP, TAKER_RATE } from './fees'
 import { dayKey, plausibleShape, type AssetHistory, type SurfacePoint } from './history'
 import { harFit, harPredict, realizedVol, zscore, type HarModel } from './signals'
-import { EXITS, THRESHOLDS, type SleeveId } from './sleeves'
+import { EXITS, THRESHOLDS, type Exits, type SleeveId, type Thresholds } from './sleeves'
 import type { OptionType } from './types'
 
 /**
@@ -25,6 +25,9 @@ export interface BacktestParams {
   /** Spread paid per leg on entry and exit, vol points. */
   costPts: number
   includeFees: boolean
+  /** Entry thresholds and exit rules to test; default to the live THRESHOLDS and EXITS. */
+  thresholds?: Thresholds
+  exits?: Exits
 }
 
 export const DEFAULT_BACKTEST: BacktestParams = { costPts: 1, includeFees: true }
@@ -248,9 +251,7 @@ export function buildDays(h: AssetHistory): Day[] {
 
 // ── sleeve rules (mirroring the live tab, minus the order-book liquidity check) ──
 
-const T = THRESHOLDS
-
-function entryFor(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, day: Day): boolean {
+function entryFor(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, day: Day, T: Thresholds): boolean {
   const ratio = day.surface.atm30 && day.fc ? day.surface.atm30 / day.fc : undefined
   switch (sleeve) {
     case 'sellVol':
@@ -304,16 +305,16 @@ function structureFor(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, asset: s
   }
 }
 
-function exitFor(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, day: Day, legs: SimLeg[], pnl: number, credit: number, risk: number, entryT: number): string | undefined {
+function exitFor(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, day: Day, legs: SimLeg[], pnl: number, credit: number, risk: number, entryT: number, X: Exits): string | undefined {
   const dteFirst = (Math.min(...legs.map((l) => l.expiry)) - day.t) / DAY_MS
   switch (sleeve) {
     case 'sellVol':
-      if (credit > 0 && pnl >= EXITS.sellVolTakeProfit * credit) return `profit target (${EXITS.sellVolTakeProfit * 100}% of credit)`
-      if (dteFirst <= EXITS.closeDaysLeft) return `${EXITS.closeDaysLeft} days left`
+      if (credit > 0 && pnl >= X.sellVolTakeProfit * credit) return `profit target (${X.sellVolTakeProfit * 100}% of credit)`
+      if (dteFirst <= X.closeDaysLeft) return `${X.closeDaysLeft} days left`
       if (day.vrpZ !== undefined && day.vrpZ < 0) return 'VRP z below 0'
       return undefined
     case 'buyConvexity':
-      if (pnl >= EXITS.buyConvexityTakeProfit * risk) return `profit target (${EXITS.buyConvexityTakeProfit + 1}× premium)`
+      if (pnl >= X.buyConvexityTakeProfit * risk) return `profit target (${X.buyConvexityTakeProfit + 1}× premium)`
       // Half the time has gone once the time elapsed is at least the time remaining.
       if ((day.t - entryT) / DAY_MS >= dteFirst && pnl <= 0) return 'half the time gone, not profitable'
       if (dteFirst <= 0) return 'expiry'
@@ -321,8 +322,8 @@ function exitFor(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, day: Day, leg
       return undefined
     case 'skew':
       if (day.skewZ !== undefined && day.skewZ <= 0) return 'skew normalised'
-      if (dteFirst <= EXITS.closeDaysLeft) return `${EXITS.closeDaysLeft} days left`
-      if (pnl <= -EXITS.skewStop * risk) return `stop (${EXITS.skewStop * 100}% of max loss)`
+      if (dteFirst <= X.closeDaysLeft) return `${X.closeDaysLeft} days left`
+      if (pnl <= -X.skewStop * risk) return `stop (${X.skewStop * 100}% of max loss)`
       return undefined
     case 'calendar':
       if (dteFirst <= 0) return 'front expiry'
@@ -401,6 +402,8 @@ function attribute(pos: OpenPosition, day: Day) {
 
 /** Run one single-asset sleeve over an asset's days. */
 export function runSleeve(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, asset: string, days: Day[], params: BacktestParams): SimTrade[] {
+  const T = params.thresholds ?? THRESHOLDS
+  const X = params.exits ?? EXITS
   const trades: SimTrade[] = []
   let pos: OpenPosition | undefined
   for (let i = 0; i < days.length; i++) {
@@ -408,7 +411,7 @@ export function runSleeve(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, asse
     if (pos) {
       attribute(pos, day)
       const pnlMark = value(pos.legs, day) - pos.legs.reduce((a, l) => a + sgn(l.side) * l.qty * l.entryPrice, 0) + pos.hedgePnl
-      const reason = exitFor(sleeve, day, pos.legs, pnlMark, pos.credit, pos.risk, pos.entry.t) ?? (i === days.length - 1 ? 'end of data' : undefined)
+      const reason = exitFor(sleeve, day, pos.legs, pnlMark, pos.credit, pos.risk, pos.entry.t, X) ?? (i === days.length - 1 ? 'end of data' : undefined)
       if (reason) {
         let proceeds = 0
         for (const l of pos.legs) {
@@ -425,7 +428,7 @@ export function runSleeve(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, asse
       }
       continue
     }
-    if (i === days.length - 1 || !entryFor(sleeve, day)) continue
+    if (i === days.length - 1 || !entryFor(sleeve, day, T)) continue
     const s = structureFor(sleeve, asset, day)
     if (!wellFormed(sleeve, s.legs, day.spot)) continue
     let costs = 0
@@ -457,6 +460,8 @@ export function runSleeve(sleeve: Exclude<BacktestSleeve, 'relativeValue'>, asse
 
 /** Relative-value pair: long cheap ATM straddle vs short rich iron fly, vega-neutral, 30 days. */
 export function runPair(a: string, b: string, daysA: Day[], daysB: Day[], params: BacktestParams): SimTrade[] {
+  const T = params.thresholds ?? THRESHOLDS
+  const X = params.exits ?? EXITS
   const byDayB = new Map(daysB.map((d) => [d.d, d]))
   const joint = daysA.flatMap((da) => {
     const db = byDayB.get(da.d)
@@ -473,7 +478,7 @@ export function runPair(a: string, b: string, daysA: Day[], daysB: Day[], params
     if (open) {
       const dte = (Math.min(...open.legs.map((l) => l.expiry)) - da.t) / DAY_MS
       const reason =
-        gap !== undefined && Math.abs(gap) <= Math.abs(open.gap) * EXITS.rvGapClose ? 'gap closed' : dte <= EXITS.closeDaysLeft ? `${EXITS.closeDaysLeft} days left` : i === joint.length - 1 ? 'end of data' : undefined
+        gap !== undefined && Math.abs(gap) <= Math.abs(open.gap) * X.rvGapClose ? 'gap closed' : dte <= X.closeDaysLeft ? `${X.closeDaysLeft} days left` : i === joint.length - 1 ? 'end of data' : undefined
       if (reason) {
         let pnl = 0
         let costs = open.costs

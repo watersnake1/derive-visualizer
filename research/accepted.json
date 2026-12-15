@@ -1,0 +1,42 @@
+{
+  "thresholds": {
+    "vrpZ": 1,
+    "vrpRatioRich": 1.15,
+    "vrpRatioCheap": 0.87,
+    "maxSpreadPts": 5,
+    "maxTermForSelling": 2,
+    "skewZ": 1.5,
+    "skewRaw": 0.22,
+    "maxRealizedSkew": 1.25,
+    "termZ": 1,
+    "termRaw": 3,
+    "rvGap": 0.15,
+    "minPairCorrelation": 0.5,
+    "executionCostPts": 2
+  },
+  "exits": {
+    "sellVolTakeProfit": 0.5,
+    "buyConvexityTakeProfit": 1,
+    "closeDaysLeft": 7,
+    "skewStop": 0.5,
+    "rvGapClose": 0.5
+  },
+  "sleeves": {
+    "PRIME": [
+      "sellVol",
+      "buyConvexity",
+      "skew",
+      "calendar",
+      "relativeValue"
+    ],
+    "RWA": [
+      "sellVol",
+      "buyConvexity",
+      "skew",
+      "calendar",
+      "relativeValue"
+    ]
+  },
+  "acceptedAt": "2026-12-15",
+  "note": "Initial baseline: the settings the strategy tab, backtest and keeper shipped with (2026-12-15)."
+}
