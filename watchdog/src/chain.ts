@@ -1,4 +1,4 @@
-import type { StrategyKind } from '../../src/domain/trend'
+import type { Side, StrategyKind } from '../../src/domain/trend'
 import { createPublicClient, createWalletClient, http, isAddress, keccak256, parseAbi, stringToBytes, type Address, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
@@ -32,13 +32,19 @@ export interface VaultTarget {
   name: string
   subaccountId: number
   strategy: StrategyKind
+  side: Side
   assets: string[]
   maxExposureBps: number
   source: 'registry' | 'env' | 'cli'
 }
 
 /** StrategyRegistry's strategy codes. */
-export const STRATEGY_CODES: Record<number, StrategyKind> = { 1: 'perps', 2: 'options' }
+export const STRATEGY_CODES: Record<number, { strategy: StrategyKind; side: Side }> = {
+  1: { strategy: 'perps', side: 'long' },
+  2: { strategy: 'options', side: 'long' },
+  3: { strategy: 'perps', side: 'short' },
+  4: { strategy: 'options', side: 'short' },
+}
 
 /** Subaccount, strategy and limits from the registry when it is configured, else undefined. */
 export async function registryTarget(name: string): Promise<VaultTarget | undefined> {
@@ -47,9 +53,9 @@ export async function registryTarget(name: string): Promise<VaultTarget | undefi
   if (!registry || !rpc) return undefined
   const client = createPublicClient({ transport: http(rpc) })
   const p = await client.readContract({ address: registry, abi: registryAbi, functionName: 'params', args: [vaultKey(name)] })
-  const strategy = STRATEGY_CODES[p.strategy]
-  if (!strategy) throw new Error(`${name}: unknown strategy code ${p.strategy} in the registry`)
-  return { name, subaccountId: Number(p.subaccountId), strategy, assets: [...p.assets], maxExposureBps: p.maxExposureBps, source: 'registry' }
+  const code = STRATEGY_CODES[p.strategy]
+  if (!code) throw new Error(`${name}: unknown strategy code ${p.strategy} in the registry`)
+  return { name, subaccountId: Number(p.subaccountId), ...code, assets: [...p.assets], maxExposureBps: p.maxExposureBps, source: 'registry' }
 }
 
 export interface Guardian {

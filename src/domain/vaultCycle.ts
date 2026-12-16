@@ -1,5 +1,6 @@
 import { orderFee, PERP_TAKER_RATE } from './fees'
-import { callQty, perpTarget, pickCall, regimeAt, regimeFor, SIGNAL, signalDetail, trendState, type Regime } from './trend'
+import { intrinsic } from './black76'
+import { activeRegime, optionQty, optionType, perpTarget, pickOption, regimeAt, regimeFor, SIGNAL, signalDetail, trendState, type Regime } from './trend'
 import type { OptionPoint } from './types'
 import type { VaultSpec } from './vaults'
 
@@ -50,8 +51,9 @@ export interface PerpPosition {
   mark: number
 }
 
-export interface CallPosition {
+export interface OptionPosition {
   name: string
+  type: 'C' | 'P'
   qty: number
   strike: number
   /** Unix seconds. */
@@ -62,11 +64,12 @@ export interface CallPosition {
 }
 
 export interface KeeperState {
-  version: 2
+  version: 3
   /** Paper USDC: starting NAV, plus every P&L, fee, premium and funding payment. */
   cash: number
   perps: Record<string, PerpPosition>
-  calls: Record<string, CallPosition>
+  /** Long calls (bull vault) or long puts (bear vault), by asset. */
+  options: Record<string, OptionPosition>
   regimes: Record<string, Regime>
   /** UTC day of the close the signal last used. */
   signalDay?: string
@@ -78,7 +81,7 @@ export interface KeeperState {
   equity: { d: string; nav: number }[]
 }
 
-export const emptyState = (nav: number): KeeperState => ({ version: 2, cash: nav, perps: {}, calls: {}, regimes: {}, equity: [] })
+export const emptyState = (nav: number): KeeperState => ({ version: 3, cash: nav, perps: {}, options: {}, regimes: {}, equity: [] })
 
 export type DecisionKind = 'signal' | 'trade' | 'settle' | 'skip' | 'cycle'
 
@@ -99,9 +102,9 @@ export interface Holding {
   amount: number
   /** Perps: notional; calls: market value (USD). */
   valueUsd: number
-  /** Calls: premium and fees paid. */
+  /** Options: premium and fees paid. */
   paidUsd?: number
-  /** Notional ÷ NAV (perp notional, or the calls' underlying notional). */
+  /** Notional ÷ NAV, signed (perp notional, or the options' underlying notional). */
   exposure: number
 }
 
@@ -133,7 +136,7 @@ export function runCycle({ vault, nowMs, markets, state, halted = false }: Cycle
   const decisions: Decision[] = []
   const log = (d: Omit<Decision, 'vault' | 'at'>) => decisions.push({ vault: vault.name, at: nowMs, ...d })
   const nowSec = nowMs / 1000
-  const nav = () => s.cash + Object.values(s.calls).reduce((a, c) => a + c.qty * c.mark, 0)
+  const nav = () => s.cash + Object.values(s.options).reduce((a, c) => a + c.qty * c.mark, 0)
 
   // ── 1. mark the book: perp P&L and funding, call marks, expiries ─────────────
   for (const [a, p] of Object.entries(s.perps)) {
@@ -145,14 +148,14 @@ export function runCycle({ vault, nowMs, markets, state, halted = false }: Cycle
   }
   s.fundingAt = nowMs
   const settled = new Set<string>()
-  for (const [a, c] of Object.entries(s.calls)) {
+  for (const [a, c] of Object.entries(s.options)) {
     const m = markets.get(a)
     if (!m) continue
     if (nowSec >= c.expiry) {
       // Derive cash-settles at expiry; the index at the first cycle after it stands in for the settlement price.
-      const payoff = c.qty * Math.max(m.index - c.strike, 0)
+      const payoff = c.qty * intrinsic(c.type, m.index, c.strike)
       s.cash += payoff
-      delete s.calls[a]
+      delete s.options[a]
       settled.add(a)
       log({ kind: 'settle', asset: a, reason: `${c.name} expired ${payoff > 0 ? `in the money: paid $${payoff.toFixed(2)}` : 'worthless'} (index ${m.index.toFixed(2)}, cost $${c.paid.toFixed(2)})` })
     } else {
@@ -203,7 +206,7 @@ export function runCycle({ vault, nowMs, markets, state, halted = false }: Cycle
         continue
       }
       const cur = s.perps[a]?.size ?? 0
-      let target = towardZero(perpTarget(regime, navNow, w, m.index), q.step)
+      let target = towardZero(perpTarget(regime, navNow, w, m.index, vault.side), q.step)
       if (halted && Math.abs(target) > Math.abs(cur)) target = cur
       const diff = round(target - cur)
       if (Math.abs(diff) < q.min) continue
@@ -221,53 +224,60 @@ export function runCycle({ vault, nowMs, markets, state, halted = false }: Cycle
         kind: 'trade',
         asset: a,
         regime,
-        reason: regime === 'bull' ? `trend up: ${(Math.abs(target * m.index) / (navNow * w)).toFixed(2)}× its half of NAV (${(Math.abs(target * m.index) / navNow).toFixed(2)}× of NAV)` : 'trend down: flat',
+        reason:
+          target !== 0
+            ? `trend ${regime === 'bull' ? 'up' : 'down'}: ${target > 0 ? 'long' : 'short'} ${(Math.abs(target * m.index) / (navNow * w)).toFixed(2)}× its half of NAV (${(Math.abs(target * m.index) / navNow).toFixed(2)}× of NAV)`
+            : `trend ${regime === 'bull' ? 'up' : 'down'}: flat`,
         trade: { instrument: q.name, side, amount: Math.abs(diff), price, fee },
       })
       continue
     }
 
-    // options: buy when the trend is up and nothing is held, sell when it turns down
-    const held = s.calls[a]
-    if (held && regime === 'bear' && newDay) {
+    // options: buy calls (bull vault) or puts (bear vault) while the trend is the vault's way, sell when it turns
+    const type = optionType(vault.side)
+    const kind = type === 'C' ? 'calls' : 'puts'
+    const on = regime === activeRegime(vault.side)
+    const way = regime === 'bull' ? 'up' : 'down'
+    const held = s.options[a]
+    if (held && !on && newDay) {
       const q = m.chain?.find((o) => o.name === held.name)
       if (!q || !(q.bid > 0)) {
-        log({ kind: 'skip', asset: a, reason: `trend down but no bid on ${held.name}: holding` })
+        log({ kind: 'skip', asset: a, reason: `trend ${way} but no bid on ${held.name}: holding` })
         continue
       }
       const fee = orderFee(m.index, q.bid, held.qty)
       s.cash += held.qty * q.bid - fee
-      delete s.calls[a]
-      log({ kind: 'trade', asset: a, regime, reason: 'trend down: sell the calls', trade: { instrument: held.name, side: 'sell', amount: held.qty, price: q.bid, fee } })
+      delete s.options[a]
+      log({ kind: 'trade', asset: a, regime, reason: `trend ${way}: sell the ${kind}`, trade: { instrument: held.name, side: 'sell', amount: held.qty, price: q.bid, fee } })
     }
-    if (!held && regime === 'bull' && (newDay || settled.has(a) || s.pendingBuy?.includes(a))) {
+    if (!held && on && (newDay || settled.has(a) || s.pendingBuy?.includes(a))) {
       if (halted) {
-        log({ kind: 'skip', asset: a, reason: 'trend up but the vault is halted in the registry: not buying' })
+        log({ kind: 'skip', asset: a, reason: `trend ${way} but the vault is halted in the registry: not buying` })
         continue
       }
-      const pick = m.chain ? pickCall(m.chain, nowSec) : undefined
+      const pick = m.chain ? pickOption(m.chain, nowSec, type) : undefined
       if (!pick) {
-        log({ kind: 'skip', asset: a, reason: 'trend up but no listed call fits (45–75 days, at the money): retrying next cycle' })
+        log({ kind: 'skip', asset: a, reason: `trend ${way} but no listed ${kind.slice(0, -1)} fits (45–75 days, at the money): retrying next cycle` })
         s.pendingBuy = [...new Set([...(s.pendingBuy ?? []), a])]
         continue
       }
       const spec = m.specs?.get(pick.name) ?? { step: 0, min: 0 }
-      let qty = towardZero(callQty(navNow, w, m.index), spec.step)
+      let qty = towardZero(optionQty(navNow, w, m.index), spec.step)
       const cap = (vault.maxPremiumBps / 10_000) * navNow * w
       if (qty * pick.ask > cap) qty = towardZero(cap / pick.ask, spec.step)
       if (qty <= 0 || qty < spec.min) {
-        log({ kind: 'skip', asset: a, reason: `trend up but ${pick.name} size ${qty} is below the minimum ${spec.min}` })
+        log({ kind: 'skip', asset: a, reason: `trend ${way} but ${pick.name} size ${qty} is below the minimum ${spec.min}` })
         continue
       }
       const fee = orderFee(m.index, pick.ask, qty)
       s.cash -= qty * pick.ask + fee
-      s.calls[a] = { name: pick.name, qty: round(qty), strike: pick.strike, expiry: pick.expiry, paid: qty * pick.ask + fee, mark: pick.mark }
+      s.options[a] = { name: pick.name, type, qty: round(qty), strike: pick.strike, expiry: pick.expiry, paid: qty * pick.ask + fee, mark: pick.mark }
       s.pendingBuy = s.pendingBuy?.filter((x) => x !== a)
       log({
         kind: 'trade',
         asset: a,
         regime,
-        reason: `trend up: calls on ${((qty * m.index) / (navNow * w)).toFixed(2)}× its half of NAV, strike ${pick.strike} (index ${m.index.toFixed(0)}), ${Math.round((pick.expiry - nowSec) / 86_400)} days, premium ${(((qty * pick.ask + fee) / navNow) * 100).toFixed(1)}% of NAV`,
+        reason: `trend ${way}: ${kind} on ${((qty * m.index) / (navNow * w)).toFixed(2)}× its half of NAV, strike ${pick.strike} (index ${m.index.toFixed(0)}), ${Math.round((pick.expiry - nowSec) / 86_400)} days, premium ${(((qty * pick.ask + fee) / navNow) * 100).toFixed(1)}% of NAV`,
         trade: { instrument: pick.name, side: 'buy', amount: round(qty), price: pick.ask, fee },
       })
     }
@@ -282,7 +292,7 @@ export function runCycle({ vault, nowMs, markets, state, halted = false }: Cycle
       const px = markets.get(a)?.perp?.mark ?? p.mark
       return { asset: a, instrument: p.name, amount: p.size, valueUsd: p.size * px, exposure: (p.size * px) / navEnd }
     }),
-    ...Object.entries(s.calls).map(([a, c]) => ({ asset: a, instrument: c.name, amount: c.qty, valueUsd: c.qty * c.mark, paidUsd: c.paid, exposure: (c.qty * (markets.get(a)?.index ?? c.strike)) / navEnd })),
+    ...Object.entries(s.options).map(([a, c]) => ({ asset: a, instrument: c.name, amount: c.qty, valueUsd: c.qty * c.mark, paidUsd: c.paid, exposure: ((c.type === 'C' ? 1 : -1) * c.qty * (markets.get(a)?.index ?? c.strike)) / navEnd })),
   ]
   const regimes = vault.assets.map((a) => `${a} ${s.regimes[a] === 'bull' ? 'up' : s.regimes[a] === 'bear' ? 'down' : '–'}`).join(', ')
   log({ kind: 'cycle', nav: round(navEnd, 2), reason: `NAV $${navEnd.toFixed(2)} · trend ${regimes} · ${holdings.length ? holdings.map((h) => `${h.amount} ${h.instrument}`).join(', ') : 'flat (all USDC)'}${newDay ? ` · signal on the ${closeDay} close` : ''}` })

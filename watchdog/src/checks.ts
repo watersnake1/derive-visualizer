@@ -1,7 +1,7 @@
 import type { MarginWatch, Trade } from '../../src/api/schemas'
 import { impliedVol } from '../../src/domain/black76'
 import { parseOptionName } from '../../src/domain/instrument'
-import type { StrategyKind } from '../../src/domain/trend'
+import { optionType, type Side, type StrategyKind } from '../../src/domain/trend'
 
 /**
  * The watchdog's checks, as a pure function of what Derive reports for the vault subaccount. They
@@ -9,8 +9,9 @@ import type { StrategyKind } from '../../src/domain/trend'
  * limits, never the keeper's state, so a keeper bug or a stolen keeper key shows up here.
  *
  * What each vault may hold:
- *  - perps: only the BTC and ETH perps, long or flat, with notional within its exposure limit.
- *  - options: only long BTC and ETH calls, expiring within the buying window.
+ *  - perps: only the BTC and ETH perps, long or flat (bull) or short or flat (bear), with notional
+ *    within its exposure limit.
+ *  - options: only long BTC and ETH calls (bull) or puts (bear), expiring within the buying window.
  *
  * Every finding is critical: when armed, any one of them revokes the keeper key and halts the vault.
  */
@@ -25,7 +26,7 @@ export interface Limits {
   maxFillOffPts: number
   /** Worst a perp fill may be versus the mark, as a fraction. */
   maxPerpFillOff: number
-  /** The strategy buys calls at most 75 days out. */
+  /** The strategy buys options at most 75 days out. */
   maxOptionDays: number
   /** Headroom over the registry's exposure limit for price moves between daily rebalances. */
   exposureHeadroom: number
@@ -47,6 +48,7 @@ export interface NavPoint {
 export interface WatchInput {
   nowMs: number
   strategy: StrategyKind
+  side: Side
   /** Underlyings the vault may hold (registry params, or the vault spec as fallback). */
   assets: readonly string[]
   /** Most the vault may hold per unit of NAV, in bps (registry maxExposureBps). */
@@ -73,7 +75,7 @@ export function fillCostPts(f: Trade): number | undefined {
   return (f.direction === 'buy' ? ivFill - ivMark : ivMark - ivFill) * 100
 }
 
-export function evaluate({ nowMs, strategy, assets, maxExposureBps, margin, fills, navHistory, limits = DEFAULT_LIMITS }: WatchInput): { findings: Finding[]; navHistory: NavPoint[] } {
+export function evaluate({ nowMs, strategy, side, assets, maxExposureBps, margin, fills, navHistory, limits = DEFAULT_LIMITS }: WatchInput): { findings: Finding[]; navHistory: NavPoint[] } {
   const findings: Finding[] = []
   const allowed = new Set(assets)
   const value = margin.subaccount_value
@@ -86,12 +88,15 @@ export function evaluate({ nowMs, strategy, assets, maxExposureBps, margin, fill
     const what = `${p.amount} ${p.instrument_name}`
     if (!allowed.has(currency)) findings.push({ severity: 'critical', check: 'allowlist', detail: `holds ${what}; allowed underlyings: ${assets.join(', ')}` })
     if (strategy === 'perps') {
+      const wrongWay = side === 'long' ? p.amount < 0 : p.amount > 0
       if (p.instrument_type !== 'perp') findings.push({ severity: 'critical', check: 'allowlist', detail: `holds ${what} (${p.instrument_type}); the perps vault holds perps only` })
-      else if (p.amount < 0) findings.push({ severity: 'critical', check: 'allowlist', detail: `short ${what}; the perps vault is long or flat` })
-      else notional += p.amount * p.index_price
+      else if (wrongWay) findings.push({ severity: 'critical', check: 'allowlist', detail: `${p.amount < 0 ? 'short' : 'long'} ${what}; this perps vault is ${side === 'long' ? 'long' : 'short'} or flat` })
+      else notional += Math.abs(p.amount) * p.index_price
     } else {
-      if (!o || o.type !== 'C') findings.push({ severity: 'critical', check: 'allowlist', detail: `holds ${what} (${p.instrument_type}); the options vault holds calls only` })
-      else if (p.amount < 0) findings.push({ severity: 'critical', check: 'allowlist', detail: `short ${what}; the options vault only buys calls` })
+      const type = optionType(side)
+      const kind = type === 'C' ? 'calls' : 'puts'
+      if (!o || o.type !== type) findings.push({ severity: 'critical', check: 'allowlist', detail: `holds ${what} (${p.instrument_type}); this options vault holds ${kind} only` })
+      else if (p.amount < 0) findings.push({ severity: 'critical', check: 'allowlist', detail: `short ${what}; this options vault only buys ${kind}` })
       if (o && (o.expiry * 1000 - nowMs) / 86_400_000 > limits.maxOptionDays) {
         findings.push({ severity: 'critical', check: 'expiry', detail: `${p.instrument_name} expires in ${Math.round((o.expiry * 1000 - nowMs) / 86_400_000)} days (strategy max ${limits.maxOptionDays})` })
       }

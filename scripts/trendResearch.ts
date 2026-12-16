@@ -38,7 +38,7 @@ export function scoreAll(series: Series[]): Scores {
     const w = windowStats(r, spot, 90)
     return { final: r.nav.at(-1)!, maxDrawdown: maxDrawdown(r.nav), beatsUp: w.up.beatShare, beatsDown: w.down.beatShare }
   }
-  const vaults = Object.fromEntries(Object.values(VAULTS).map((v) => [v.name, score(backtest(series, v.strategy, from))])) as Scores['vaults']
+  const vaults = Object.fromEntries(Object.values(VAULTS).map((v) => [v.name, score(backtest(series, v.strategy, from, { side: v.side }))])) as Scores['vaults']
   return { from: spot.dates[0]!, to: spot.dates[spot.nav.length - 1]!, spot: score(spot), vaults }
 }
 

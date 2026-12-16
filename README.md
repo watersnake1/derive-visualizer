@@ -61,14 +61,20 @@ paid vs mark at the moment of each trade (order book vs RFQ), and the tape itsel
 
 ## Strategy (`#/strategy`)
 
-The two vaults' strategy. Both hold BTC and ETH half and half and follow one daily trend signal per
+The four vaults' strategy. All hold BTC and ETH half and half and follow one daily trend signal per
 asset: **up** when the close is above the close 20 days earlier and above its 50-day average, **down**
-when it is below both, otherwise unchanged. While an asset trends up the vault is invested; while it
-trends down that half sits in USDC.
+when it is below both, otherwise unchanged. The bull vaults are invested while an asset trends up, the
+bear vaults while it trends down; otherwise that half sits in USDC.
 
-- **TREND_PERPS:** 1.5× long in perps while the trend is up, rebalanced at each daily close.
-- **TREND_OPTIONS:** at-the-money calls on 2× the position, about 60 days out, bought when the trend
-  turns up, rolled at expiry, sold when it turns down.
+| | while the trend is up | while the trend is down |
+|---|---|---|
+| **BULL_PERPS** | 1.5× long in perps, rebalanced at each daily close | USDC |
+| **BULL_OPTIONS** | at-the-money calls on 2× the position, ~60 days, rolled at expiry | USDC (calls sold) |
+| **BEAR_PERPS** | USDC | 1.5× short in perps, rebalanced at each daily close |
+| **BEAR_OPTIONS** | USDC (puts sold) | at-the-money puts on 2× the position, ~60 days, rolled at expiry |
+
+The bear vaults mirror the bull ones: over 2021–26 they beat spot in every 90-day downtrend but never in
+an uptrend, and lost money overall (research/experiments.md #8).
 
 The tab shows:
 
@@ -77,12 +83,13 @@ The tab shows:
   (`src/domain/vaultCycle.ts`) run once on an empty book at live prices. It is a snapshot; nothing is
   tracked over time.
 - **Backtest vs spot:** $10,000 in each vault and in spot since March 2021, the worst fall, the return
-  for each calendar year, and how often each vault beat spot in 90-day uptrends and downtrends.
+  for each calendar year, how often each vault beat spot in 90-day uptrends and downtrends, and how
+  often it made money in downtrends.
 
 The backtest (`src/domain/trend.ts`) replays Deribit's daily history (`public/data/trend`, refreshed with
 `pnpm trend:data`): perpetual closes and actual funding since 2020, and DVOL since March 2021 to price
-the calls. It is a backtest, not live results. The research behind the choice is in
-[research/experiments.md](research/experiments.md) #7.
+the options (no skew, so puts look slightly cheaper than they trade). It is a backtest, not live
+results. The research is in [research/experiments.md](research/experiments.md) #7 and #8.
 
 This is a research tool, not investment advice.
 
@@ -107,13 +114,13 @@ Every run is appended to `research/trials.jsonl`. Hypotheses, tests and results 
 
 ## Vault contracts (`contracts/`)
 
-A Foundry project with the L1 contracts for running the two vaults on Derive. `CuratorController` owns
+A Foundry project with the L1 contracts for running the four vaults on Derive. `CuratorController` owns
 the vault subaccounts and gives the keeper a session key that can only trade and mint/burn shares.
 `StrategyRegistry` publishes each vault's strategy, its exposure and premium limits, and the hash of the
 keeper's config, behind a 48h timelock. `DecisionLog` commits the keeper's daily decisions as Merkle
 roots. These contracts are not audited and not deployed; see [contracts/README.md](contracts/README.md).
 
-`keeper/` runs both vaults against live data as a dry run. It keeps a paper book and a daily decision
+`keeper/` runs all four vaults against live data as a dry run. It keeps a paper book and a daily decision
 journal and sends no orders (`pnpm keeper`); see [keeper/README.md](keeper/README.md). `watchdog/`
 independently checks each vault subaccount (allowed instruments, exposure, fill quality, expiries, 24h
 drawdown) and, when armed with the guardian key, revokes the keeper key and halts the vault; see

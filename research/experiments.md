@@ -312,3 +312,33 @@ RWA vault is dropped: there is not enough RWA history to test anything.
 - Live, the calls are the listed expiry closest to 60 days within 45–75 days, at the listed strike
   closest to the forward. BTC strikes are $5,000 apart there, so "at the money" can be ~5% away.
 - `pnpm research` scores both vaults; the regression rule is in `scripts/trendResearch.ts`.
+
+## 8. Bear vaults: the inverse of #7 (2026-12-16) — added as two more vaults
+
+**Goal** (the product's request): the mirror image of the bull vaults, doing best when the market
+trends down. Same signal, same assets and costs. BEAR_PERPS goes 1.5× short in perps while an asset
+trends down. BEAR_OPTIONS buys at-the-money puts on 2× the position, ~60 days out, while it trends
+down. Both are flat otherwise.
+
+**Result** (`pnpm research`, March 2021 to December 2026, $10,000 per vault):
+
+| | Worth | Worst fall | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Beats spot in uptrends | in downtrends | Makes money in downtrends |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| spot 50/50 | $9,685 | −77% | +51% | −65% | +134% | +76% | −7% | −51% | – | – | – |
+| BEAR_PERPS | $8,919 | −86% | −36% | +5% | −26% | −53% | +46% | +162% | 0% | 100% | 77% (median +24%) |
+| BEAR_OPTIONS | $8,778 | −82% | −28% | −11% | −21% | −43% | +40% | +121% | 0% | 100% | 83% (median +19%) |
+
+- **They do what was asked in downtrends.** They beat spot in every 90-day window where spot fell
+  more than 20%, by a median of 54 points (perps) and 46 points (puts). They made +162% and +121% so
+  far in 2026.
+- **They lose a lot the rest of the time.** In a rising market the bear signal fires on pullbacks, and
+  the next leg up hits the short or the puts. They lost 53% and 43% in 2024, and their worst falls
+  (−86%, −82%) are deeper than spot's. Over the whole period both lost money.
+- **2022 was only about flat** for both, despite spot falling 65%: bear-market rallies flipped the signal
+  back and forth.
+- **Pricing caveat:** the backtest prices puts with no skew. Out-of-the-money and at-the-money puts
+  usually trade above calls in crypto, so the puts vault's real costs are somewhat higher.
+
+**Decision.** Added as BEAR_PERPS and BEAR_OPTIONS, and the bull vaults renamed BULL_PERPS and
+BULL_OPTIONS. The bear vaults suit a depositor who wants exposure to falls, or a hedge for spot
+holdings, and accepts steady losses in rising markets.

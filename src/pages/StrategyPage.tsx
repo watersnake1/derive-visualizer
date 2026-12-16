@@ -44,9 +44,10 @@ export function StrategyPage({ route }: { route: Route }) {
 
       <div className="controls">
         <p className="caption controls-note">
-          # both vaults hold BTC and ETH half and half and follow one daily trend signal per asset: invested while it trends up, all USDC while it
-          trends down · {VAULTS.TREND_PERPS.label}: {PERPS.bullExposure}× in perps · {VAULTS.TREND_OPTIONS.label}: at-the-money calls on{' '}
-          {OPTIONS.callsPerNav}× the position, ~{OPTIONS.tenorDays} days, rolled at expiry · research tool, not advice
+          # four vaults hold BTC and ETH half and half and follow one daily trend signal per asset · bull vaults are invested while an asset trends
+          up, bear vaults while it trends down, both hold USDC otherwise · perps: {PERPS.exposure}× long (bull) or short (bear) · options:
+          at-the-money calls (bull) or puts (bear) on {OPTIONS.perNav}× the position, ~{OPTIONS.tenorDays} days, rolled at expiry · research tool, not
+          advice
         </p>
       </div>
 
@@ -95,7 +96,7 @@ export function StrategyPage({ route }: { route: Route }) {
           <h2>
             <span className="pane-index">[3]</span> backtest::vs_spot
           </h2>
-          <p className="caption"># both vaults replayed day by day since March 2021, against holding BTC/ETH 50/50</p>
+          <p className="caption"># all four vaults replayed day by day since March 2021, against holding BTC/ETH 50/50 · log scale</p>
         </div>
         {hist.series ? <TrendBacktest series={hist.series} theme={theme} /> : loading('loading history')}
       </section>

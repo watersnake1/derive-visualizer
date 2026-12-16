@@ -1,6 +1,6 @@
 {
-  "acceptedAt": "2026-12-16T15:54:24.446Z",
-  "why": "Trend vaults replace the option books: TREND_PERPS 1.5× perps and TREND_OPTIONS 2× ATM calls, both flat in downtrends (experiments.md #7)",
+  "acceptedAt": "2026-12-16T16:05:57.214Z",
+  "why": "Add the bear vaults (BEAR_PERPS 1.5x short, BEAR_OPTIONS 2x ATM puts) and rename the bull vaults BULL_*; bull results unchanged (experiments.md #8)",
   "dataEnd": "2026-12-15",
   "config": {
     "signal": {
@@ -8,11 +8,10 @@
       "slowDays": 50
     },
     "perps": {
-      "bullExposure": 1.5,
-      "bearExposure": 0
+      "exposure": 1.5
     },
     "options": {
-      "callsPerNav": 2,
+      "perNav": 2,
       "moneyness": 1,
       "tenorDays": 60,
       "minTenorDays": 45,
@@ -38,17 +37,29 @@
       "beatsDown": 0
     },
     "vaults": {
-      "TREND_PERPS": {
+      "BULL_PERPS": {
         "final": 4.72041265383335,
         "maxDrawdown": -0.7220026513354179,
         "beatsUp": 0.6914893617021277,
         "beatsDown": 0.7605633802816901
       },
-      "TREND_OPTIONS": {
+      "BULL_OPTIONS": {
         "final": 4.367367548623822,
         "maxDrawdown": -0.6869358445629297,
         "beatsUp": 0.6702127659574468,
         "beatsDown": 0.8591549295774648
+      },
+      "BEAR_PERPS": {
+        "final": 0.8918597367150229,
+        "maxDrawdown": -0.8601829617906477,
+        "beatsUp": 0,
+        "beatsDown": 1
+      },
+      "BEAR_OPTIONS": {
+        "final": 0.8777561789234212,
+        "maxDrawdown": -0.8159984957947346,
+        "beatsUp": 0,
+        "beatsDown": 1
       }
     }
   }

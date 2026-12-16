@@ -8,13 +8,14 @@ import type { VaultSpec } from '../../src/domain/vaults'
  * `paramsHash` stored in StrategyRegistry: the keeper refuses to trade when the on-chain hash
  * differs, so a code change that moves any threshold has to go through the timelock first.
  */
-export const CONFIG_SCHEMA = 'derive-vault-keeper/2'
+export const CONFIG_SCHEMA = 'derive-vault-keeper/3'
 
 export function canonicalConfig(v: VaultSpec) {
   return {
     schema: CONFIG_SCHEMA,
     vault: v.name,
     strategy: v.strategy,
+    side: v.side,
     managerId: v.managerId,
     assets: v.assets,
     weights: v.weights,

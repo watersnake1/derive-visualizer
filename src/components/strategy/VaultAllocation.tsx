@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { formatUsd } from '../../domain/format'
+import { activeRegime } from '../../domain/trend'
 import { emptyState, runCycle, type TrendMarket } from '../../domain/vaultCycle'
 import type { VaultSpec } from '../../domain/vaults'
 
@@ -19,11 +20,18 @@ export function VaultAllocation({ vault, markets, nowMs, stamp }: { vault: Vault
   const fees = trades.reduce((a, d) => a + (d.trade?.fee ?? 0), 0)
   const cash = out.state.cash
   const pctNav = (x: number) => `${((x / HYPOTHETICAL_NAV) * 100).toFixed(1)}%`
+  const way = activeRegime(vault.side) === 'bull' ? 'up' : 'down'
+  const other = way === 'up' ? 'down' : 'up'
+  const kind = vault.side === 'long' ? 'calls' : 'puts'
+  const direction = (x: number) => (x > 0 ? ' long' : x < 0 ? ' short' : '')
 
   return (
     <div className="paper vault-alloc">
       <p className="sub-head">
-        {vault.label} <span className="dim"># {vault.name} · BTC/ETH 50/50 · {formatUsd(HYPOTHETICAL_NAV)} deposited now</span>
+        {vault.label}{' '}
+        <span className="dim">
+          # {vault.name} · invested while an asset trends {way} · {formatUsd(HYPOTHETICAL_NAV)} deposited now
+        </span>
       </p>
       <div className="kv proposal-kv">
         <div>
@@ -31,9 +39,12 @@ export function VaultAllocation({ vault, markets, nowMs, stamp }: { vault: Vault
           <dd>{vault.assets.map((a) => `${a} ${out.state.regimes[a] === 'bull' ? '▲ up' : out.state.regimes[a] === 'bear' ? '▼ down' : '–'}`).join(' · ')}</dd>
         </div>
         <div>
-          <dt>{vault.strategy === 'perps' ? 'perp exposure' : 'calls on'}</dt>
+          <dt>{vault.strategy === 'perps' ? 'perp exposure' : `${kind} on`}</dt>
           <dd>
-            {exposure.toFixed(2)}× NAV <span className="dim">(max {vault.maxExposureBps / 10_000}× when both trend up)</span>
+            {Math.abs(exposure).toFixed(2)}× NAV{direction(vault.strategy === 'perps' ? exposure : 0)}{' '}
+            <span className="dim">
+              (max {vault.maxExposureBps / 10_000}× when both trend {way})
+            </span>
           </dd>
         </div>
         {vault.strategy === 'options' && (
@@ -46,7 +57,7 @@ export function VaultAllocation({ vault, markets, nowMs, stamp }: { vault: Vault
         )}
         <div>
           <dt>fees and spread</dt>
-          <dd>{formatUsd(fees + (vault.strategy === 'perps' ? HYPOTHETICAL_NAV - cash - fees : 0))}</dd>
+          <dd>{formatUsd(vault.strategy === 'perps' ? HYPOTHETICAL_NAV - cash : fees)}</dd>
         </div>
         <div>
           <dt>{vault.strategy === 'perps' ? 'USDC (margin)' : 'left in USDC'}</dt>
@@ -57,7 +68,7 @@ export function VaultAllocation({ vault, markets, nowMs, stamp }: { vault: Vault
       </div>
 
       {out.holdings.length === 0 ? (
-        <p className="caption pane-sub"># both assets are trending down: the whole deposit waits in USDC</p>
+        <p className="caption pane-sub"># both assets are trending {other}: the whole deposit waits in USDC</p>
       ) : (
         <div className="table-scroll">
           <table>
@@ -71,20 +82,30 @@ export function VaultAllocation({ vault, markets, nowMs, stamp }: { vault: Vault
               </tr>
             </thead>
             <tbody>
-              {trades.map((d, i) => (
-                <tr key={i}>
-                  <td>{d.asset}</td>
-                  <td className="mono-small">
-                    {d.trade!.side} {d.trade!.amount} {d.trade!.instrument} @ {d.trade!.price}
-                  </td>
-                  <td>{formatUsd(vault.strategy === 'perps' ? d.trade!.amount * d.trade!.price : d.trade!.amount * d.trade!.price + d.trade!.fee)}</td>
-                  <td>{(out.holdings.find((h) => h.asset === d.asset)?.exposure ?? 0).toFixed(2)}× NAV</td>
-                  <td className="dim">{d.reason}</td>
-                </tr>
-              ))}
+              {trades.map((d, i) => {
+                const e = out.holdings.find((h) => h.asset === d.asset)?.exposure ?? 0
+                return (
+                  <tr key={i}>
+                    <td>{d.asset}</td>
+                    <td className="mono-small">
+                      {d.trade!.side} {d.trade!.amount} {d.trade!.instrument} @ {d.trade!.price}
+                    </td>
+                    <td>{formatUsd(vault.strategy === 'perps' ? d.trade!.amount * d.trade!.price : d.trade!.amount * d.trade!.price + d.trade!.fee)}</td>
+                    <td>
+                      {Math.abs(e).toFixed(2)}× NAV{vault.strategy === 'perps' ? direction(e) : ''}
+                    </td>
+                    <td className="dim">{d.reason}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
+      )}
+      {out.holdings.length > 0 && out.holdings.length < vault.assets.length && (
+        <p className="caption pane-sub">
+          # {vault.assets.filter((a) => !out.holdings.some((h) => h.asset === a)).join(', ')} trending {other}: that half waits in USDC
+        </p>
       )}
       {skips.map((d, i) => (
         <p key={i} className="caption pane-sub">

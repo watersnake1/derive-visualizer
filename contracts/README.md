@@ -1,6 +1,6 @@
 # Vault contracts
 
-L1 contracts for running the two trend vaults on Derive: TREND_PERPS (BTC/ETH perps) and TREND_OPTIONS (BTC/ETH calls), both on manager 5. **Not audited and not deployed.** Real capital is gated on the go-live checks at the bottom.
+L1 contracts for running the four trend vaults on Derive, all on manager 5: BULL_PERPS (long BTC/ETH perps), BULL_OPTIONS (BTC/ETH calls), BEAR_PERPS (short BTC/ETH perps) and BEAR_OPTIONS (BTC/ETH puts). **Not audited and not deployed.** Real capital is gated on the go-live checks at the bottom.
 
 ## Why these contracts are small
 
@@ -27,7 +27,7 @@ Operator key ──OPERATOR_ROLE: renew keeper key with approved scopes───
 | Contract | Does | Guards |
 |---|---|---|
 | `CuratorController` | Owns the vault subaccounts; funds them; sets and revokes session keys; sweeps L1 funds | Keeper scopes limited to {5 perp, 6 option, 10 RFQ option, 19 vault mint/burn}. Only registered subaccounts, never an empty list (Derive reads empty as "all"). Keeper keys last ≤ 7 days, temporary keys ≤ 1 day. Admin, key-management and cross-owner transfer scopes are never granted. The guardian can revoke and pause instantly; only the governor unpauses. No upgradeability. |
-| `StrategyRegistry` | Per-vault params: subaccount, manager, strategy (1 perps, 2 options), exposure limit and premium-per-roll limit in bps, asset list, `paramsHash` of the keeper's full config | Bounds: exposure ≤ 2× NAV; options premium ≤ 50% of NAV per roll, perps none. Changes only via the timelock. The guardian can `halt`; only the governor can `resume`. The keeper calls `canTrade(vault, localHash)` each cycle. |
+| `StrategyRegistry` | Per-vault params: subaccount, manager, strategy (1 long perps, 2 calls, 3 short perps, 4 puts), exposure limit and premium-per-roll limit in bps, asset list, `paramsHash` of the keeper's full config | Bounds: exposure ≤ 2× NAV; options premium ≤ 50% of NAV per roll, perps none. Changes only via the timelock. The guardian can `halt`; only the governor can `resume`. The keeper calls `canTrade(vault, localHash)` each cycle. |
 | `DecisionLog` | `postBatch(vault, day, root, uri)` for the keeper's daily decisions | Write-once per day; no future days. Leaves follow OZ `StandardMerkleTree` (`keccak256(bytes.concat(keccak256(record)))`). `verify()` lets anyone check a record against the root. |
 
 ## Session-key encoding
@@ -52,7 +52,7 @@ Launch, all governor steps going through the timelock:
 1. Fund the controller with USDC, then call `fundNewAccount(usdc, deriveUsdc, amount, 5)` once for each vault.
 2. Read the new subaccount ids from the Derive API, check their owner is the controller, then call `setSubaccount(id, true)`.
 3. Create each vault with `authorizeTemporaryKey(key, expiry, [18], [id])` (VaultCuratorCreate), using immutable fees and a cooldown.
-4. Set the registry params (`pnpm keeper:config` prints each vault's hash and limits). Then authorise one keeper key per vault with only the scopes its strategy needs: `authorizeKeeper(perpsKey, expiry, [5,19], [perps])` and `authorizeKeeper(optionsKey, expiry, [6,10,19], [options])`. Set the expiry relative to the end of the timelock delay.
+4. Set the registry params (`pnpm keeper:config` prints each vault's hash and limits). Then authorise one keeper key per vault with only the scopes its strategy needs: `[5,19]` for a perps vault and `[6,10,19]` for an options vault, e.g. `authorizeKeeper(bearPerpsKey, expiry, [5,19], [bearPerps])`. Set the expiry relative to the end of the timelock delay.
 5. From then on the operator calls `renewKeeper` weekly. The watchdog holds the guardian key.
 
 ## Open items (verify on testnet before mainnet)

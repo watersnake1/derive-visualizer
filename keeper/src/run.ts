@@ -4,8 +4,8 @@
  * gate is judged on.
  *
  *   pnpm keeper                              # both vaults, every 5 minutes
- *   pnpm keeper --once --vault TREND_PERPS   # one cycle
- *   pnpm keeper --root --vault TREND_PERPS --day 2026-12-16   # that day's DecisionLog root
+ *   pnpm keeper --once --vault BULL_PERPS   # one cycle
+ *   pnpm keeper --root --vault BULL_PERPS --day 2026-12-16   # that day's DecisionLog root
  *
  * Every cycle marks the paper book; trades happen once a day, after the 00:00 UTC close.
  *

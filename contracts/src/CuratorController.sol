@@ -8,7 +8,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {IOnchainActionManager} from "./interfaces/IOnchainActionManager.sol";
 
 /// @title CuratorController
-/// @notice Owns the Derive vault subaccounts (TREND_PERPS, TREND_OPTIONS). A contract cannot sign
+/// @notice Owns the Derive vault subaccounts (BULL_PERPS, BULL_OPTIONS). A contract cannot sign
 /// Derive actions, so it only ever acts through the L1 OnchainActionManager:
 /// funding new subaccounts and setting session keys. The off-chain keeper trades
 /// with a session key whose scopes this contract restricts to trading and vault

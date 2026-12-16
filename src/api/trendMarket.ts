@@ -8,8 +8,8 @@ import { instrumentsPageSchema, tickersSchema, type Instrument, type Ticker } fr
  * Live market data for one asset of a trend vault, from Derive's public API. Shared by the strategy
  * tab (through the /api/derive proxy) and the keeper (direct), which pass in their own caller.
  *
- * Daily index closes for the signal; the perp's quote for TREND_PERPS; for TREND_OPTIONS the option
- * chain, but only for expiries in the buying window plus any the vault already holds.
+ * Daily index closes for the signal; the perp's quote for the perps vaults; for the options vaults
+ * the chain (calls and puts), but only for expiries in the buying window plus any the vault holds.
  */
 export type Caller = <S extends z.ZodType>(method: string, params: Record<string, unknown>, schema: S) => Promise<z.output<S>>
 
@@ -27,7 +27,7 @@ const expiryKey = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 1
 export interface MarketRequest {
   perp?: boolean
   options?: boolean
-  /** Option expiries (unix seconds) to load in addition to the buying window: the calls held. */
+  /** Option expiries (unix seconds) to load in addition to the buying window: the options held. */
   heldExpiries?: number[]
 }
 

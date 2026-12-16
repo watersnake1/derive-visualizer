@@ -10,25 +10,29 @@ describe('config', () => {
   })
 
   it('each hash covers the signal and its own strategy, and nothing of the other', () => {
-    const perps = canonicalConfig(VAULTS.TREND_PERPS)
-    const options = canonicalConfig(VAULTS.TREND_OPTIONS)
+    const perps = canonicalConfig(VAULTS.BULL_PERPS)
+    const options = canonicalConfig(VAULTS.BULL_OPTIONS)
     expect(perps.signal).toBe(SIGNAL)
     expect('perps' in perps && perps.perps).toBe(PERPS)
     expect('options' in options && options.options).toBe(OPTIONS)
     expect('options' in perps).toBe(false)
     expect('perps' in options).toBe(false)
-    expect(configHash(VAULTS.TREND_PERPS)).toMatch(/^0x[0-9a-f]{64}$/)
-    expect(configHash(VAULTS.TREND_PERPS)).not.toBe(configHash(VAULTS.TREND_OPTIONS))
-    expect(configHash({ ...VAULTS.TREND_PERPS, maxExposureBps: 14_000 })).not.toBe(configHash(VAULTS.TREND_PERPS))
+    expect(configHash(VAULTS.BULL_PERPS)).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(configHash(VAULTS.BULL_PERPS)).not.toBe(configHash(VAULTS.BULL_OPTIONS))
+    expect(configHash({ ...VAULTS.BULL_PERPS, maxExposureBps: 14_000 })).not.toBe(configHash(VAULTS.BULL_PERPS))
+    // the bear vaults differ from the bull ones only by side, and that changes the hash
+    expect(canonicalConfig(VAULTS.BEAR_PERPS).side).toBe('short')
+    expect(configHash(VAULTS.BEAR_PERPS)).not.toBe(configHash(VAULTS.BULL_PERPS))
+    expect(configHash(VAULTS.BEAR_OPTIONS)).not.toBe(configHash(VAULTS.BULL_OPTIONS))
   })
 
-  it('both vaults trade BTC and ETH half and half, within their registry limits', () => {
+  it('every vault trades BTC and ETH half and half, within its registry limits', () => {
     for (const v of Object.values(VAULTS)) {
       expect(v.assets).toEqual(['BTC', 'ETH'])
       expect(Object.values(v.weights).reduce((a, b) => a + b, 0)).toBe(1)
     }
-    expect(PERPS.bullExposure * 10_000).toBeLessThanOrEqual(VAULTS.TREND_PERPS.maxExposureBps)
-    expect(OPTIONS.callsPerNav * 10_000).toBeLessThanOrEqual(VAULTS.TREND_OPTIONS.maxExposureBps)
+    for (const v of Object.values(VAULTS)) expect((v.strategy === 'perps' ? PERPS.exposure : OPTIONS.perNav) * 10_000).toBeLessThanOrEqual(v.maxExposureBps)
+    expect(Object.values(VAULTS).map((v) => `${v.strategy}/${v.side}`).sort()).toEqual(['options/long', 'options/short', 'perps/long', 'perps/short'])
   })
 })
 

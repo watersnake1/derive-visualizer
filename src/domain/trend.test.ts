@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { backtest, callQty, maxDrawdown, perpTarget, pickCall, regimeAt, regimeFor, regimeHistory, trendState, windowStats, yearlyReturns, type Series } from './trend'
+import { backtest, maxDrawdown, optionQty, perpTarget, pickOption, regimeAt, regimeFor, regimeHistory, trendState, windowStats, yearlyReturns, type Series } from './trend'
 import type { OptionPoint } from './types'
 
 const trend = (n: number, daily: number, start = 100) => Array.from({ length: n }, (_, i) => start * (1 + daily) ** i)
@@ -39,23 +39,26 @@ describe('signal', () => {
 })
 
 describe('live targets', () => {
-  it('perps: 1.5× the asset share in a bull regime, flat in a bear one', () => {
-    expect(perpTarget('bull', 100_000, 0.5, 50_000)).toBeCloseTo(1.5)
-    expect(perpTarget('bear', 100_000, 0.5, 50_000)).toBe(0)
+  it('perps: 1.5× long the asset share in a bull regime (bull vault), 1.5× short in a bear one (bear vault)', () => {
+    expect(perpTarget('bull', 100_000, 0.5, 50_000, 'long')).toBeCloseTo(1.5)
+    expect(perpTarget('bear', 100_000, 0.5, 50_000, 'long')).toBe(0)
+    expect(perpTarget('bear', 100_000, 0.5, 50_000, 'short')).toBeCloseTo(-1.5)
+    expect(perpTarget('bull', 100_000, 0.5, 50_000, 'short')).toBe(0)
   })
 
-  it('options: calls on 2× the asset share', () => {
-    expect(callQty(100_000, 0.5, 50_000)).toBeCloseTo(2)
+  it('options: on 2× the asset share', () => {
+    expect(optionQty(100_000, 0.5, 50_000)).toBeCloseTo(2)
   })
 
   it('picks the expiry closest to 60 days inside 45–75, and the strike closest to the forward', () => {
     const now = Date.parse('2026-12-16') / 1000
-    const opt = (days: number, strike: number, ask = 100): OptionPoint => ({ name: `BTC-${days}-${strike}-C`, strike, expiry: now + days * 86_400, type: 'C', ask, bid: ask - 5, mark: ask - 2, forward: 50_100, index: 50_000 }) as OptionPoint
-    const chain = [opt(30, 50_000), opt(44, 50_000), opt(72, 48_000), opt(72, 50_000), opt(72, 52_000), opt(100, 50_000), opt(72, 50_000, 0)]
-    const p = pickCall(chain, now)
+    const opt = (days: number, strike: number, ask = 100, type: 'C' | 'P' = 'C'): OptionPoint => ({ name: `BTC-${days}-${strike}-${type}`, strike, expiry: now + days * 86_400, type, ask, bid: ask - 5, mark: ask - 2, forward: 50_100, index: 50_000 }) as OptionPoint
+    const chain = [opt(30, 50_000), opt(44, 50_000), opt(72, 48_000), opt(72, 50_000), opt(72, 52_000), opt(100, 50_000), opt(72, 50_000, 0), opt(72, 50_000, 100, 'P'), opt(72, 45_000, 100, 'P')]
+    const p = pickOption(chain, now, 'C')
     expect(p?.strike).toBe(50_000)
     expect(Math.round((p!.expiry - now) / 86_400)).toBe(72)
-    expect(pickCall([opt(30, 50_000), opt(100, 50_000)], now)).toBeUndefined()
+    expect(pickOption(chain, now, 'P')?.name).toBe('BTC-72-50000-P')
+    expect(pickOption([opt(30, 50_000), opt(100, 50_000)], now, 'C')).toBeUndefined()
   })
 })
 
@@ -84,12 +87,26 @@ describe('backtest', () => {
     expect(d.events.some((e) => e.what.startsWith('calls bought'))).toBe(false)
   })
 
+  it('bear side: about 1.5× short in a steady downtrend, flat in an uptrend', () => {
+    const fall = 1 - backtest(down, 'spot').nav.at(-1)!
+    expect(backtest(down, 'perps', undefined, { side: 'short' }).nav.at(-1)! - 1).toBeGreaterThan(fall * 1.5)
+    expect(backtest(up, 'perps', undefined, { side: 'short' }).nav.at(-1)!).toBeCloseTo(1, 2)
+    const steep = [series('BTC', trend(400, -0.006)), series('ETH', trend(400, -0.006))]
+    expect(backtest(steep, 'options', undefined, { side: 'short' }).nav.at(-1)!).toBeGreaterThan(1.5)
+    expect(backtest(up, 'options', undefined, { side: 'short' }).events.some((e) => e.what.startsWith('puts bought'))).toBe(false)
+  })
+
+  it('shorts receive funding', () => {
+    const withFunding = [series('BTC', trend(400, -0.003), { funding: 0.0003 }), series('ETH', trend(400, -0.003), { funding: 0.0003 })]
+    expect(backtest(withFunding, 'perps', undefined, { side: 'short' }).nav.at(-1)!).toBeGreaterThan(backtest(down, 'perps', undefined, { side: 'short' }).nav.at(-1)!)
+  })
+
   it('uses no data from after each day', () => {
     const base = [series('BTC', [...trend(300, 0.002), ...trend(100, -0.01, 100 * 1.002 ** 299)]), series('ETH', trend(400, 0.002))]
     const changed = base.map((s) => ({ ...s, close: s.close.map((c, i) => (i > 320 ? c * 3 : c)) }))
-    for (const kind of ['perps', 'options'] as const) {
-      const a = backtest(base, kind)
-      const b = backtest(changed, kind)
+    for (const [kind, side] of [['perps', 'long'], ['options', 'long'], ['perps', 'short'], ['options', 'short']] as const) {
+      const a = backtest(base, kind, undefined, { side })
+      const b = backtest(changed, kind, undefined, { side })
       // NAV up to day 320 depends only on closes up to day 320
       const k = a.dates.indexOf(base[0]!.dates[320]!)
       expect(b.nav.slice(0, k + 1)).toEqual(a.nav.slice(0, k + 1))

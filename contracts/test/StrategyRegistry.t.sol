@@ -8,7 +8,7 @@ contract StrategyRegistryTest is Test {
     StrategyRegistry reg;
     address governor = makeAddr("governor");
     address guardian = makeAddr("guardian");
-    bytes32 constant PERPS = keccak256("TREND_PERPS");
+    bytes32 constant PERPS = keccak256("BULL_PERPS");
     bytes32 constant HASH = keccak256("config-v1");
 
     function setUp() public {
@@ -84,15 +84,23 @@ contract StrategyRegistryTest is Test {
         p.maxPremiumBps = 4000;
     }
 
-    function test_acceptsBothStrategies() public {
+    function test_acceptsAllFourStrategies() public {
+        StrategyRegistry.Params memory bearPerps = perpsParams();
+        bearPerps.strategy = 3;
+        StrategyRegistry.Params memory puts = optionsParams();
+        puts.strategy = 4;
         vm.startPrank(governor);
         reg.setParams(PERPS, perpsParams());
-        reg.setParams(keccak256("TREND_OPTIONS"), optionsParams());
+        reg.setParams(keccak256("BULL_OPTIONS"), optionsParams());
+        reg.setParams(keccak256("BEAR_PERPS"), bearPerps);
+        reg.setParams(keccak256("BEAR_OPTIONS"), puts);
         vm.stopPrank();
+        assertEq(reg.params(keccak256("BEAR_PERPS")).strategy, reg.STRATEGY_PERPS_SHORT());
+        assertEq(reg.params(keccak256("BEAR_OPTIONS")).strategy, reg.STRATEGY_PUTS());
         assertEq(reg.params(PERPS).strategy, reg.STRATEGY_PERPS());
-        assertEq(reg.params(keccak256("TREND_OPTIONS")).strategy, reg.STRATEGY_OPTIONS());
-        assertEq(reg.params(keccak256("TREND_OPTIONS")).maxPremiumBps, 4000);
-        assertEq(reg.vaultCount(), 2);
+        assertEq(reg.params(keccak256("BULL_OPTIONS")).strategy, reg.STRATEGY_OPTIONS());
+        assertEq(reg.params(keccak256("BULL_OPTIONS")).maxPremiumBps, 4000);
+        assertEq(reg.vaultCount(), 4);
     }
 
     function test_rejectsOutOfBoundsParams() public {
@@ -103,8 +111,18 @@ contract StrategyRegistryTest is Test {
         expectInvalid(p, "strategy");
 
         p = perpsParams();
-        p.strategy = 3;
+        p.strategy = 5;
         expectInvalid(p, "strategy");
+
+        p = perpsParams();
+        p.strategy = 3; // short perps pay no premium either
+        p.maxPremiumBps = 100;
+        expectInvalid(p, "maxPremiumBps");
+
+        p = optionsParams();
+        p.strategy = 4; // puts need a premium limit
+        p.maxPremiumBps = 0;
+        expectInvalid(p, "maxPremiumBps");
 
         p = perpsParams();
         p.maxExposureBps = 0;

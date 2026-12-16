@@ -1,14 +1,16 @@
-import { black76 } from './black76'
+import { black76, intrinsic } from './black76'
 import { feePerContract } from './fees'
-import type { OptionPoint } from './types'
+import type { OptionPoint, OptionType } from './types'
 
 /**
- * The trend strategies behind both vaults. BTC and ETH, half the NAV each, follow one daily trend
- * signal per asset:
+ * The trend strategies behind the four vaults. BTC and ETH, half the NAV each, follow one daily trend
+ * signal per asset. Each strategy comes in a long (bull) and a short (bear) version:
  *
- *  - TREND_PERPS: 1.5× long in perps while the asset trends up, flat (all USDC) while it trends down.
- *  - TREND_OPTIONS: at-the-money calls on 2× the asset's NAV share, ~60 days out, while it trends up
- *    (rolled at expiry, sold when the trend turns), flat while it trends down.
+ *  - Perps: 1.5× long while the asset trends up (BULL_PERPS), or 1.5× short while it trends down
+ *    (BEAR_PERPS); flat (all USDC) otherwise.
+ *  - Options: at-the-money options on 2× the asset's NAV share, ~60 days out: calls while it trends
+ *    up (BULL_OPTIONS) or puts while it trends down (BEAR_OPTIONS). Rolled at expiry, sold when the
+ *    trend turns; flat otherwise.
  *
  * The signal uses daily closes only and is evaluated once a day on the last completed close; the
  * position it sets is held until the next one. research/experiments.md #7 has the research.
@@ -23,14 +25,13 @@ export const SIGNAL = {
 }
 
 export const PERPS = {
-  /** Exposure per unit of the asset's NAV share. */
-  bullExposure: 1.5,
-  bearExposure: 0,
+  /** Exposure per unit of the asset's NAV share while the trend is the vault's way (long or short). */
+  exposure: 1.5,
 }
 
 export const OPTIONS = {
-  /** Calls per unit of the asset's NAV share, in notional (2 = calls on twice the share). */
-  callsPerNav: 2,
+  /** Options per unit of the asset's NAV share, in notional (2 = options on twice the share). */
+  perNav: 2,
   /** Strike ÷ forward at purchase (1 = at the money). */
   moneyness: 1,
   tenorDays: 60,
@@ -43,6 +44,15 @@ export const OPTIONS = {
 export const WEIGHTS: Readonly<Record<string, number>> = { BTC: 0.5, ETH: 0.5 }
 
 export type StrategyKind = 'perps' | 'options'
+
+/** long: invested while the trend is up (calls, long perps); short: while it is down (puts, short perps). */
+export type Side = 'long' | 'short'
+
+/** The regime a side is invested in. */
+export const activeRegime = (side: Side): Regime => (side === 'long' ? 'bull' : 'bear')
+
+/** The option type a side buys. */
+export const optionType = (side: Side): OptionType => (side === 'long' ? 'C' : 'P')
 
 // ── signal ──────────────────────────────────────────────────────────────────
 
@@ -88,16 +98,16 @@ export function signalDetail(closes: readonly number[], p = SIGNAL) {
 
 // ── live targets ──────────────────────────────────────────────────────────────
 
-/** Perp contracts (signed) for an asset: exposure × NAV share ÷ index. */
-export const perpTarget = (regime: Regime | undefined, navUsd: number, weight: number, index: number, p = PERPS) =>
-  ((regime === 'bull' ? p.bullExposure : p.bearExposure) * navUsd * weight) / index
+/** Perp contracts (signed) for an asset: ± exposure × NAV share ÷ index while the trend is the side's way, else 0. */
+export const perpTarget = (regime: Regime | undefined, navUsd: number, weight: number, index: number, side: Side = 'long', p = PERPS) =>
+  regime === activeRegime(side) ? ((side === 'long' ? 1 : -1) * p.exposure * navUsd * weight) / index : 0
 
-/** Calls to hold for an asset: callsPerNav × NAV share ÷ index. */
-export const callQty = (navUsd: number, weight: number, index: number, p = OPTIONS) => (p.callsPerNav * navUsd * weight) / index
+/** Options to hold for an asset: perNav × NAV share ÷ index. */
+export const optionQty = (navUsd: number, weight: number, index: number, p = OPTIONS) => (p.perNav * navUsd * weight) / index
 
-/** The listed call to buy: expiry closest to tenorDays inside the window, strike closest to moneyness × forward. */
-export function pickCall(chain: readonly OptionPoint[], nowSec: number, p = OPTIONS): OptionPoint | undefined {
-  const calls = chain.filter((o) => o.type === 'C' && o.ask > 0)
+/** The listed option to buy: expiry closest to tenorDays inside the window, strike closest to moneyness × forward. */
+export function pickOption(chain: readonly OptionPoint[], nowSec: number, type: OptionType, p = OPTIONS): OptionPoint | undefined {
+  const calls = chain.filter((o) => o.type === type && o.ask > 0)
   const days = (o: OptionPoint) => (o.expiry - nowSec) / 86_400
   const expiries = [...new Set(calls.map((o) => o.expiry))].filter((e) => {
     const d = (e - nowSec) / 86_400
@@ -161,7 +171,9 @@ export function backtestStart(series: readonly Series[], kind: StrategyKind | 's
  * plus Derive fees; they settle at intrinsic on expiry and are rolled if the trend is still up.
  * `kind: 'spot'` is the benchmark: 1× each asset, rebalanced daily to its weight, no costs.
  */
-export function backtest(series: readonly Series[], kind: StrategyKind | 'spot', from?: number, opts: { signal?: typeof SIGNAL; perps?: typeof PERPS; options?: typeof OPTIONS; weights?: Record<string, number> } = {}): BacktestResult {
+export function backtest(series: readonly Series[], kind: StrategyKind | 'spot', from?: number, opts: { side?: Side; signal?: typeof SIGNAL; perps?: typeof PERPS; options?: typeof OPTIONS; weights?: Record<string, number> } = {}): BacktestResult {
+  const side = opts.side ?? 'long'
+  const type = optionType(side)
   const sig = opts.signal ?? SIGNAL
   const pp = opts.perps ?? PERPS
   const op = opts.options ?? OPTIONS
@@ -174,7 +186,7 @@ export function backtest(series: readonly Series[], kind: StrategyKind | 'spot',
     for (let i = sig.fastDays; i < start; i++) regime[a] = regimeFor(trendState(s.close.slice(Math.max(0, i - sig.slowDays), i + 1), sig), regime[a])
   })
   const vol = (a: number, i: number) => (series[a]!.dvol[i]! / 100) * COSTS.atmPerDvol
-  const callPx = (S: number, K: number, days: number, v: number) => black76('C', S, K, days / 365, Math.max(0.05, v), 1)
+  const optPx = (S: number, K: number, days: number, v: number) => black76(type, S, K, days / 365, Math.max(0.05, v), 1)
 
   let cash = 1
   const perp = series.map(() => 0)
@@ -193,37 +205,38 @@ export function backtest(series: readonly Series[], kind: StrategyKind | 'spot',
       }
       const prev = regime[a]
       regime[a] = regimeFor(trendState(s.close.slice(Math.max(0, i - sig.slowDays), i + 1), sig), prev)
-      const bull = regime[a] === 'bull'
-      if (prev !== regime[a]) events.push({ date: s.dates[i]!, asset: s.asset, what: `trend turns ${bull ? 'up' : 'down'}` })
+      const on = regime[a] === activeRegime(side)
+      if (prev !== regime[a]) events.push({ date: s.dates[i]!, asset: s.asset, what: `trend turns ${regime[a] === 'bull' ? 'up' : 'down'}` })
       if (kind === 'perps') {
-        const target = (bull ? pp.bullExposure : pp.bearExposure) * w * nav
+        const target = on ? (side === 'long' ? 1 : -1) * pp.exposure * w * nav : 0
         cash -= Math.abs(target - perp[a]!) * COSTS.perpTrade
         perp[a] = target
-        cash += target * r - target * s.funding[i + 1]!
+        cash += target * r - target * s.funding[i + 1]! // shorts receive positive funding
         return
       }
       const pos = held[a]
       const pts = COSTS.optionVolPts / 100
+      const name = type === 'C' ? 'calls' : 'puts'
       if (pos && i >= pos.exp) {
-        cash += pos.qty * Math.max(S - pos.K, 0)
+        cash += pos.qty * intrinsic(type, S, pos.K)
         held[a] = undefined
-        events.push({ date: s.dates[i]!, asset: s.asset, what: `calls expire ${S > pos.K ? 'in' : 'out of'} the money` })
-      } else if (pos && !bull) {
-        const px = callPx(S, pos.K, pos.exp - i, vol(a, i) - pts)
+        events.push({ date: s.dates[i]!, asset: s.asset, what: `${name} expire ${intrinsic(type, S, pos.K) > 0 ? 'in' : 'out of'} the money` })
+      } else if (pos && !on) {
+        const px = optPx(S, pos.K, pos.exp - i, vol(a, i) - pts)
         cash += pos.qty * (px - feePerContract(S, px))
         held[a] = undefined
-        events.push({ date: s.dates[i]!, asset: s.asset, what: 'calls sold' })
+        events.push({ date: s.dates[i]!, asset: s.asset, what: `${name} sold` })
       }
-      if (bull && !held[a]) {
-        const qty = (op.callsPerNav * w * nav) / S
+      if (on && !held[a]) {
+        const qty = (op.perNav * w * nav) / S
         const K = op.moneyness * S
-        const px = callPx(S, K, op.tenorDays, vol(a, i) + pts)
+        const px = optPx(S, K, op.tenorDays, vol(a, i) + pts)
         cash -= qty * (px + feePerContract(S, px))
         held[a] = { qty, K, exp: i + op.tenorDays }
-        events.push({ date: s.dates[i]!, asset: s.asset, what: `calls bought: ${(((qty * px) / nav) * 100).toFixed(1)}% of NAV` })
+        events.push({ date: s.dates[i]!, asset: s.asset, what: `${name} bought: ${(((qty * px) / nav) * 100).toFixed(1)}% of NAV` })
       }
     })
-    const value = held.reduce((acc, h, a) => acc + (h ? h.qty * callPx(series[a]!.close[i + 1]!, h.K, h.exp - i - 1, vol(a, i + 1)) : 0), 0)
+    const value = held.reduce((acc, h, a) => acc + (h ? h.qty * optPx(series[a]!.close[i + 1]!, h.K, h.exp - i - 1, vol(a, i + 1)) : 0), 0)
     navs.push(cash + value)
   }
   return { dates: series[0]!.dates.slice(start, n), nav: navs, events }
@@ -252,11 +265,22 @@ export function yearlyReturns(r: BacktestResult): { year: string; ret: number }[
   return out
 }
 
+export interface WindowGroup {
+  windows: number
+  /** Share of windows where the strategy beat the benchmark. */
+  beatShare: number
+  /** Median strategy return minus benchmark return. */
+  medianExcess: number
+  /** Share of windows where the strategy made money, and its median return. */
+  positiveShare: number
+  medianReturn: number
+}
+
 export interface WindowStats {
   days: number
-  up: { windows: number; beatShare: number; medianExcess: number }
-  down: { windows: number; beatShare: number; medianExcess: number }
-  sideways: { windows: number; medianExcess: number }
+  up: WindowGroup
+  down: WindowGroup
+  sideways: WindowGroup
 }
 
 const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]! : NaN)
@@ -268,13 +292,19 @@ const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math
  */
 export function windowStats(strategy: BacktestResult, benchmark: BacktestResult, days: number, threshold = 0.2): WindowStats {
   const ret = (nav: readonly number[], s: number) => nav[s + days]! / nav[s]! - 1
-  const groups = { up: [] as number[], down: [] as number[], sideways: [] as number[] }
+  const groups = { up: [] as [number, number][], down: [] as [number, number][], sideways: [] as [number, number][] }
   for (let s = 0; s + days < benchmark.nav.length; s += 7) {
     const b = ret(benchmark.nav, s)
-    groups[b > threshold ? 'up' : b < -threshold ? 'down' : 'sideways'].push(ret(strategy.nav, s) - b)
+    groups[b > threshold ? 'up' : b < -threshold ? 'down' : 'sideways'].push([ret(strategy.nav, s), b])
   }
-  const stat = (xs: number[]) => ({ windows: xs.length, beatShare: xs.length ? xs.filter((x) => x > 0).length / xs.length : NaN, medianExcess: median(xs) })
-  return { days, up: stat(groups.up), down: stat(groups.down), sideways: { windows: groups.sideways.length, medianExcess: median(groups.sideways) } }
+  const stat = (xs: [number, number][]): WindowGroup => ({
+    windows: xs.length,
+    beatShare: xs.length ? xs.filter(([r, b]) => r > b).length / xs.length : NaN,
+    medianExcess: median(xs.map(([r, b]) => r - b)),
+    positiveShare: xs.length ? xs.filter(([r]) => r > 0).length / xs.length : NaN,
+    medianReturn: median(xs.map(([r]) => r)),
+  })
+  return { days, up: stat(groups.up), down: stat(groups.down), sideways: stat(groups.sideways) }
 }
 
 /** public/data/trend/<ASSET>.json → Series (DVOL is null before it exists). */

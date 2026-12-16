@@ -20,7 +20,7 @@ export function loadState(vault: string, startNav: number): KeeperState {
   const p = statePath(vault)
   if (!existsSync(p)) return emptyState(startNav)
   const s = JSON.parse(readFileSync(p, 'utf8')) as KeeperState
-  if (s?.version !== 2 || typeof s.cash !== 'number') throw new Error(`${p}: not a version 2 keeper state file (delete it to start a fresh paper book)`)
+  if (s?.version !== 3 || typeof s.cash !== 'number') throw new Error(`${p}: not a version 3 keeper state file (delete it to start a fresh paper book)`)
   return s
 }
 

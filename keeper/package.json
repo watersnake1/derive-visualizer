@@ -4,7 +4,7 @@
   "license": "UNLICENSED",
   "version": "0.1.0",
   "type": "module",
-  "description": "Runs the trend strategies for the TREND_PERPS and TREND_OPTIONS vaults. Dry run only.",
+  "description": "Runs the trend strategies for the four BULL_* and BEAR_* vaults. Dry run only.",
   "dependencies": {
     "viem": "^2.58.13"
   }

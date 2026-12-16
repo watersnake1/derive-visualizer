@@ -3,12 +3,12 @@
  * Alert-only by default; with --arm, the first critical finding revokes the keeper key and halts
  * the vault using the guardian key, once (state records that it tripped).
  *
- *   pnpm watchdog                                   # vaults from the registry (or TREND_PERPS_SUBACCOUNT / TREND_OPTIONS_SUBACCOUNT)
- *   pnpm watchdog --once --subaccount 123 --vault TREND_PERPS   # watch any subaccount as that vault, alert only
+ *   pnpm watchdog                                   # vaults from the registry (or <VAULT>_SUBACCOUNT, e.g. BEAR_PERPS_SUBACCOUNT)
+ *   pnpm watchdog --once --subaccount 123 --vault BULL_PERPS   # watch any subaccount as that vault, alert only
  *   pnpm watchdog --arm                             # trip on critical findings
  *
- * Env: REGISTRY_ADDRESS + L1_RPC_URL (targets from the registry), TREND_PERPS_SUBACCOUNT /
- *      TREND_OPTIONS_SUBACCOUNT (fallback), WATCHDOG_DATA_DIR; to arm: GUARDIAN_PRIVATE_KEY,
+ * Env: REGISTRY_ADDRESS + L1_RPC_URL (targets from the registry), <VAULT>_SUBACCOUNT for each of
+ *      BULL_PERPS, BULL_OPTIONS, BEAR_PERPS, BEAR_OPTIONS (fallback), WATCHDOG_DATA_DIR; to arm: GUARDIAN_PRIVATE_KEY,
  *      CONTROLLER_ADDRESS, KEEPER_KEY_ADDRESS.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -47,7 +47,7 @@ function saveState(name: string, s: WatchState) {
 }
 
 async function targets(): Promise<VaultTarget[]> {
-  const fromSpec = (v: VaultSpec, subaccountId: number, source: VaultTarget['source']): VaultTarget => ({ name: v.name, subaccountId, strategy: v.strategy, assets: [...v.assets], maxExposureBps: v.maxExposureBps, source })
+  const fromSpec = (v: VaultSpec, subaccountId: number, source: VaultTarget['source']): VaultTarget => ({ name: v.name, subaccountId, strategy: v.strategy, side: v.side, assets: [...v.assets], maxExposureBps: v.maxExposureBps, source })
   const sub = arg('subaccount')
   if (sub) {
     const v = VAULTS[(arg('vault') ?? '').toUpperCase() as VaultSpec['name']]
@@ -80,10 +80,10 @@ async function poll(t: VaultTarget) {
     call('margin_watch', { subaccount_id: t.subaccountId }, marginWatchSchema),
     fillsSince(t.subaccountId, state.lastFillMs, nowMs),
   ])
-  const { findings, navHistory } = evaluate({ nowMs, strategy: t.strategy, assets: t.assets, maxExposureBps: t.maxExposureBps, margin, fills, navHistory: state.navHistory })
+  const { findings, navHistory } = evaluate({ nowMs, strategy: t.strategy, side: t.side, assets: t.assets, maxExposureBps: t.maxExposureBps, margin, fills, navHistory: state.navHistory })
   const next: WatchState = { ...state, navHistory, lastFillMs: nowMs }
   const stamp = new Date(nowMs).toISOString().slice(0, 19).replace('T', ' ')
-  console.log(`${stamp} [${t.name}] ${t.strategy} · subaccount ${t.subaccountId} (${t.source}) value ${margin.subaccount_value.toFixed(2)} · ${margin.positions.length} positions · ${fills.length} new fills · ${findings.length ? `${findings.length} CRITICAL` : 'ok'}`)
+  console.log(`${stamp} [${t.name}] ${t.strategy} ${t.side} · subaccount ${t.subaccountId} (${t.source}) value ${margin.subaccount_value.toFixed(2)} · ${margin.positions.length} positions · ${fills.length} new fills · ${findings.length ? `${findings.length} CRITICAL` : 'ok'}`)
   for (const f of findings) console.log(`  CRITICAL ${f.check}: ${f.detail}`)
 
   if (findings.length && armed && state.trippedAt === undefined) {
@@ -100,7 +100,7 @@ async function poll(t: VaultTarget) {
 
 const list = await targets()
 if (!list.length) {
-  console.error('no vaults to watch: set REGISTRY_ADDRESS + L1_RPC_URL, TREND_PERPS_SUBACCOUNT / TREND_OPTIONS_SUBACCOUNT, or pass --subaccount and --vault')
+  console.error('no vaults to watch: set REGISTRY_ADDRESS + L1_RPC_URL, <VAULT>_SUBACCOUNT (e.g. BULL_PERPS_SUBACCOUNT), or pass --subaccount and --vault')
   process.exit(1)
 }
 if (armed) {

@@ -23,10 +23,10 @@ function fill(direction: 'buy' | 'sell', fillVol: number, markVol = 0.6): Trade 
 const perpFill = (direction: 'buy' | 'sell', price: number): Trade => ({ trade_id: 'p', instrument_name: 'BTC-PERP', timestamp: NOW, trade_price: price, trade_amount: 0.1, mark_price: 100_000, index_price: 100_000, direction, liquidity_role: 'taker' })
 
 type Input = Parameters<typeof evaluate>[0]
-const options = (over: Partial<Input>) => evaluate({ nowMs: NOW, strategy: 'options', assets: ['BTC', 'ETH'], maxExposureBps: 20_000, margin: margin(), fills: [], navHistory: [], ...over })
-const perps = (over: Partial<Input>) => evaluate({ nowMs: NOW, strategy: 'perps', assets: ['BTC', 'ETH'], maxExposureBps: 15_000, margin: margin(), fills: [], navHistory: [], ...over })
+const options = (over: Partial<Input>) => evaluate({ nowMs: NOW, strategy: 'options', side: 'long', assets: ['BTC', 'ETH'], maxExposureBps: 20_000, margin: margin(), fills: [], navHistory: [], ...over })
+const perps = (over: Partial<Input>) => evaluate({ nowMs: NOW, strategy: 'perps', side: 'long', assets: ['BTC', 'ETH'], maxExposureBps: 15_000, margin: margin(), fills: [], navHistory: [], ...over })
 
-describe('watchdog checks: options vault', () => {
+describe('watchdog checks: bull options vault', () => {
   it('passes long BTC and ETH calls', () => {
     expect(options({ margin: margin({ positions: [position(`BTC-${EXP}-100000-C`), position(`ETH-${EXP}-3000-C`)] }) }).findings).toEqual([])
   })
@@ -48,7 +48,7 @@ describe('watchdog checks: options vault', () => {
   })
 })
 
-describe('watchdog checks: perps vault', () => {
+describe('watchdog checks: bull perps vault', () => {
   it('passes long perps within the exposure limit', () => {
     // 0.075 BTC at 100k = 7.5k = 0.75× of a 10k vault, plus ETH for another 0.75×
     expect(perps({ margin: margin({ positions: [position('BTC-PERP', 'perp', 0.075, 100_000), position('ETH-PERP', 'perp', 2.5, 3_000)] }) }).findings).toEqual([])
@@ -75,5 +75,21 @@ describe('watchdog checks: perps vault', () => {
     const out = perps({ margin: margin({ subaccount_value: 5_900 }), navHistory: stale })
     expect(out.findings).toEqual([])
     expect(out.navHistory).toEqual([{ t: NOW, v: 5_900 }])
+  })
+})
+
+describe('watchdog checks: bear vaults', () => {
+  const bearPerps = (over: Partial<Input>) => perps({ side: 'short', ...over })
+  const bearOptions = (over: Partial<Input>) => options({ side: 'short', ...over })
+
+  it('perps: passes shorts within the limit, trips on longs and on too much short exposure', () => {
+    expect(bearPerps({ margin: margin({ positions: [position('BTC-PERP', 'perp', -0.075, 100_000), position('ETH-PERP', 'perp', -2.5, 3_000)] }) }).findings).toEqual([])
+    expect(bearPerps({ margin: margin({ positions: [position('BTC-PERP', 'perp', 0.01, 100_000)] }) }).findings.map((x) => x.check)).toEqual(['allowlist'])
+    expect(bearPerps({ margin: margin({ positions: [position('BTC-PERP', 'perp', -0.2, 100_000)] }) }).findings.map((x) => x.check)).toEqual(['exposure'])
+  })
+
+  it('options: passes long puts, trips on calls and short puts', () => {
+    expect(bearOptions({ margin: margin({ positions: [position(`BTC-${EXP}-100000-P`)] }) }).findings).toEqual([])
+    expect(bearOptions({ margin: margin({ positions: [position(`BTC-${EXP}-100000-C`), position(`ETH-${EXP}-3000-P`, 'option', -1)] }) }).findings.map((x) => x.check)).toEqual(['allowlist', 'allowlist'])
   })
 })

@@ -19,7 +19,7 @@ const usd = (x: number) => `$${Math.round(x).toLocaleString('en-US')}`
 
 const rows = [
   { name: 'Spot 50/50 (buy and hold)', r: backtest(series, 'spot', from) },
-  ...Object.values(VAULTS).map((v) => ({ name: v.label, r: backtest(series, v.strategy, from) })),
+  ...Object.values(VAULTS).map((v) => ({ name: v.label, r: backtest(series, v.strategy, from, { side: v.side }) })),
 ]
 const years = yearlyReturns(rows[0]!.r).map((y) => y.year)
 console.log(`$10,000 invested ${rows[0]!.r.dates[0]}, worth on ${rows[0]!.r.dates.at(-1)}, worst fall, and return by calendar year\n`)

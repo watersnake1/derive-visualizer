@@ -39,7 +39,7 @@ export function TrendSignal({ markets, nowMs }: { markets: Map<string, TrendMark
           {rows.map((r) => (
             <tr key={r.asset}>
               <td>{r.asset}</td>
-              <td className={r.regime === 'bull' ? 'up' : 'down'}>{r.regime === 'bull' ? '▲ up: invested' : '▼ down: in USDC'}</td>
+              <td className={r.regime === 'bull' ? 'up' : 'down'}>{r.regime === 'bull' ? '▲ up: bull vaults invested' : '▼ down: bear vaults invested'}</td>
               <td>{r.since}</td>
               <td>{usd(r.d.close)}</td>
               <td className={r.d.fastReturn >= 0 ? 'up' : 'down'}>{pct(r.d.fastReturn)}</td>

@@ -8,7 +8,7 @@ contract DecisionLogTest is Test {
     DecisionLog dlog;
     address admin = makeAddr("admin");
     address reporter = makeAddr("reporter");
-    bytes32 constant VAULT = keccak256("TREND_PERPS");
+    bytes32 constant VAULT = keccak256("BULL_PERPS");
     uint64 today;
 
     bytes recA = bytes('{"kind":"trade","asset":"BTC","side":"buy"}');

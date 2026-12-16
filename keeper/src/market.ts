@@ -9,6 +9,6 @@ import { call } from '../../scripts/derive'
  * so its calls can be marked and sold even once they are outside the buying window.
  */
 export function loadMarket(v: VaultSpec, asset: string, state: KeeperState, nowMs: number): Promise<TrendMarket> {
-  const held = Object.values(state.calls).map((c) => c.expiry)
+  const held = Object.values(state.options).map((c) => c.expiry)
   return loadTrendMarket(asset, nowMs, call, { perp: v.strategy === 'perps', options: v.strategy === 'options', heldExpiries: held })
 }
