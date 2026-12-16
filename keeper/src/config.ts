@@ -1,7 +1,6 @@
 import { keccak256, stringToBytes, type Hex } from 'viem'
-import { BASE_FEE, FEE_CAP, TAKER_RATE } from '../../src/domain/fees'
-import { DIRECTIONAL } from '../../src/domain/directional'
-import { EXITS, THRESHOLDS } from '../../src/domain/sleeves'
+import { BASE_FEE, FEE_CAP, PERP_TAKER_RATE, TAKER_RATE } from '../../src/domain/fees'
+import { OPTIONS, PERPS, SIGNAL } from '../../src/domain/trend'
 import type { VaultSpec } from '../../src/domain/vaults'
 
 /**
@@ -9,24 +8,21 @@ import type { VaultSpec } from '../../src/domain/vaults'
  * `paramsHash` stored in StrategyRegistry: the keeper refuses to trade when the on-chain hash
  * differs, so a code change that moves any threshold has to go through the timelock first.
  */
-export const CONFIG_SCHEMA = 'derive-vault-keeper/1'
+export const CONFIG_SCHEMA = 'derive-vault-keeper/2'
 
 export function canonicalConfig(v: VaultSpec) {
   return {
     schema: CONFIG_SCHEMA,
     vault: v.name,
-    mode: v.mode,
+    strategy: v.strategy,
     managerId: v.managerId,
     assets: v.assets,
-    pairs: v.pairs,
-    sleeves: v.sleeves,
-    sizing: { riskBps: v.riskBps, premiumBps: v.premiumBps },
-    limits: { maxOpenRiskBps: v.maxOpenRiskBps, maxBucketShareBps: v.maxBucketShareBps, liquidityBufferBps: v.liquidityBufferBps },
-    buckets: v.buckets,
-    thresholds: THRESHOLDS,
-    exits: EXITS,
-    directional: DIRECTIONAL,
-    fees: { baseFee: BASE_FEE, takerRate: TAKER_RATE, feeCap: FEE_CAP },
+    weights: v.weights,
+    limits: { maxExposureBps: v.maxExposureBps, maxPremiumBps: v.maxPremiumBps },
+    signal: SIGNAL,
+    // only the half of the strategy this vault runs, so a change to one vault's rules leaves the other's hash alone
+    ...(v.strategy === 'perps' ? { perps: PERPS } : { options: OPTIONS }),
+    fees: v.strategy === 'perps' ? { perpTakerRate: PERP_TAKER_RATE } : { baseFee: BASE_FEE, takerRate: TAKER_RATE, feeCap: FEE_CAP },
   }
 }
 

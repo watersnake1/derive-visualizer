@@ -11,8 +11,8 @@ function margin(over: Partial<MarginWatch> = {}): MarginWatch {
   return { subaccount_id: 1, subaccount_value: 10_000, initial_margin: 0, maintenance_margin: 0, valuation_timestamp: NOW / 1000, positions: [], collaterals: [], ...over }
 }
 
-const position = (instrument_name: string, instrument_type = 'option') =>
-  ({ instrument_name, instrument_type, amount: 1, average_price: 0, mark_price: 0, mark_value: 0, index_price: 0, unrealized_pnl: 0, delta: 0, gamma: 0, vega: 0, theta: 0 }) as MarginWatch['positions'][number]
+const position = (instrument_name: string, instrument_type = 'option', amount = 1, index_price = 0) =>
+  ({ instrument_name, instrument_type, amount, average_price: 0, mark_price: 0, mark_value: 0, index_price, unrealized_pnl: 0, delta: 0, gamma: 0, vega: 0, theta: 0 }) as MarginWatch['positions'][number]
 
 function fill(direction: 'buy' | 'sell', fillVol: number, markVol = 0.6): Trade {
   const years = (EXP_MS - NOW) / (365 * 86_400_000)
@@ -20,36 +20,60 @@ function fill(direction: 'buy' | 'sell', fillVol: number, markVol = 0.6): Trade 
   return { trade_id: 't', instrument_name: `BTC-${EXP}-100000-C`, timestamp: NOW, trade_price: px(fillVol), trade_amount: 1, mark_price: px(markVol), index_price: 100_000, direction, liquidity_role: 'taker' }
 }
 
-const run = (over: Partial<Parameters<typeof evaluate>[0]>) => evaluate({ nowMs: NOW, assets: ['BTC', 'ETH'], margin: margin(), fills: [], navHistory: [], ...over })
+const perpFill = (direction: 'buy' | 'sell', price: number): Trade => ({ trade_id: 'p', instrument_name: 'BTC-PERP', timestamp: NOW, trade_price: price, trade_amount: 0.1, mark_price: 100_000, index_price: 100_000, direction, liquidity_role: 'taker' })
 
-describe('watchdog checks', () => {
-  it('passes a clean book', () => {
-    expect(run({ margin: margin({ positions: [position(`BTC-${EXP}-100000-C`), position('ETH-PERP', 'perp')] }) }).findings).toEqual([])
+type Input = Parameters<typeof evaluate>[0]
+const options = (over: Partial<Input>) => evaluate({ nowMs: NOW, strategy: 'options', assets: ['BTC', 'ETH'], maxExposureBps: 20_000, margin: margin(), fills: [], navHistory: [], ...over })
+const perps = (over: Partial<Input>) => evaluate({ nowMs: NOW, strategy: 'perps', assets: ['BTC', 'ETH'], maxExposureBps: 15_000, margin: margin(), fills: [], navHistory: [], ...over })
+
+describe('watchdog checks: options vault', () => {
+  it('passes long BTC and ETH calls', () => {
+    expect(options({ margin: margin({ positions: [position(`BTC-${EXP}-100000-C`), position(`ETH-${EXP}-3000-C`)] }) }).findings).toEqual([])
   })
 
-  it('trips on an asset or instrument type outside the allowlist', () => {
-    const f = run({ margin: margin({ positions: [position(`SOL-${EXP}-200-C`), position('BTC', 'erc20')] }) }).findings
-    expect(f.map((x) => x.check)).toEqual(['allowlist', 'allowlist'])
+  it('trips on other assets, puts, perps and short calls', () => {
+    const f = options({ margin: margin({ positions: [position(`SOL-${EXP}-200-C`), position(`BTC-${EXP}-90000-P`), position('BTC-PERP', 'perp'), position(`BTC-${EXP}-110000-C`, 'option', -1)] }) }).findings
+    expect(f.map((x) => x.check)).toEqual(['allowlist', 'allowlist', 'allowlist', 'allowlist'])
   })
 
-  it('trips on options far beyond the strategy tenor', () => {
-    expect(run({ margin: margin({ positions: [position('BTC-20270625-100000-C')] }) }).findings.map((x) => x.check)).toEqual(['expiry'])
+  it('trips on calls beyond the buying window', () => {
+    expect(options({ margin: margin({ positions: [position('BTC-20270625-100000-C')] }) }).findings.map((x) => x.check)).toEqual(['expiry'])
   })
 
-  it('measures fill cost in vol points against the mark, by side', () => {
+  it('measures option fill cost in vol points against the mark, by side', () => {
     expect(fillCostPts(fill('buy', 0.7))).toBeCloseTo(10, 3)
     expect(fillCostPts(fill('sell', 0.7))).toBeCloseTo(-10, 3) // selling above mark is fine
-    expect(run({ fills: [fill('buy', 0.63)] }).findings).toEqual([])
-    expect(run({ fills: [fill('buy', 0.7)] }).findings.map((x) => x.check)).toEqual(['fill'])
+    expect(options({ fills: [fill('buy', 0.63)] }).findings).toEqual([])
+    expect(options({ fills: [fill('buy', 0.7)] }).findings.map((x) => x.check)).toEqual(['fill'])
+  })
+})
+
+describe('watchdog checks: perps vault', () => {
+  it('passes long perps within the exposure limit', () => {
+    // 0.075 BTC at 100k = 7.5k = 0.75× of a 10k vault, plus ETH for another 0.75×
+    expect(perps({ margin: margin({ positions: [position('BTC-PERP', 'perp', 0.075, 100_000), position('ETH-PERP', 'perp', 2.5, 3_000)] }) }).findings).toEqual([])
   })
 
-  it('trips on a 24h drawdown past the limit and ages out old highs', () => {
+  it('trips on options, shorts and exposure beyond the limit plus headroom', () => {
+    expect(perps({ margin: margin({ positions: [position(`BTC-${EXP}-100000-C`)] }) }).findings.map((x) => x.check)).toEqual(['allowlist'])
+    expect(perps({ margin: margin({ positions: [position('BTC-PERP', 'perp', -0.01, 100_000)] }) }).findings.map((x) => x.check)).toEqual(['allowlist'])
+    expect(perps({ margin: margin({ positions: [position('BTC-PERP', 'perp', 0.18, 100_000)] }) }).findings).toEqual([]) // 1.8× < 1.875×
+    expect(perps({ margin: margin({ positions: [position('BTC-PERP', 'perp', 0.2, 100_000)] }) }).findings.map((x) => x.check)).toEqual(['exposure'])
+  })
+
+  it('trips on a perp fill far from the mark', () => {
+    expect(perps({ fills: [perpFill('buy', 100_300)] }).findings).toEqual([])
+    expect(perps({ fills: [perpFill('buy', 100_600)] }).findings.map((x) => x.check)).toEqual(['fill'])
+    expect(perps({ fills: [perpFill('sell', 100_600)] }).findings).toEqual([]) // selling above mark is fine
+  })
+
+  it('trips on a 24h drawdown past the (wide) limit and ages out old highs', () => {
     const high = [{ t: NOW - 3_600_000, v: 10_000 }]
-    expect(run({ margin: margin({ subaccount_value: 9_600 }), navHistory: high }).findings).toEqual([])
-    expect(run({ margin: margin({ subaccount_value: 9_400 }), navHistory: high }).findings.map((x) => x.check)).toEqual(['drawdown'])
+    expect(perps({ margin: margin({ subaccount_value: 6_500 }), navHistory: high }).findings).toEqual([])
+    expect(perps({ margin: margin({ subaccount_value: 5_900 }), navHistory: high }).findings.map((x) => x.check)).toEqual(['drawdown'])
     const stale = [{ t: NOW - 25 * 3_600_000, v: 10_000 }]
-    const out = run({ margin: margin({ subaccount_value: 9_400 }), navHistory: stale })
+    const out = perps({ margin: margin({ subaccount_value: 5_900 }), navHistory: stale })
     expect(out.findings).toEqual([])
-    expect(out.navHistory).toEqual([{ t: NOW, v: 9_400 }])
+    expect(out.navHistory).toEqual([{ t: NOW, v: 5_900 }])
   })
 })

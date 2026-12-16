@@ -1,3 +1,4 @@
+import type { StrategyKind } from '../../src/domain/trend'
 import { createPublicClient, createWalletClient, http, isAddress, keccak256, parseAbi, stringToBytes, type Address, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
@@ -7,7 +8,7 @@ import { privateKeyToAccount } from 'viem/accounts'
  * with the guardian key. The key comes from the environment of the watchdog host only.
  */
 const registryAbi = parseAbi([
-  'struct Params { uint256 subaccountId; uint32 managerId; address depositAsset; uint8 enabledSleeves; uint16 riskBps; uint16 premiumBps; uint16 maxOpenRiskBps; uint16 maxBucketShareBps; uint16 liquidityBufferBps; bytes32 paramsHash; string paramsUri; string[] assets; }',
+  'struct Params { uint256 subaccountId; uint32 managerId; address depositAsset; uint8 strategy; uint16 maxExposureBps; uint16 maxPremiumBps; bytes32 paramsHash; string paramsUri; string[] assets; }',
   'function params(bytes32 vaultKey) view returns (Params)',
   'function halt(bytes32 vaultKey)',
 ])
@@ -30,18 +31,25 @@ function address(name: string): Address | undefined {
 export interface VaultTarget {
   name: string
   subaccountId: number
+  strategy: StrategyKind
   assets: string[]
+  maxExposureBps: number
   source: 'registry' | 'env' | 'cli'
 }
 
-/** Subaccount and allowlist from the registry when it is configured, else undefined. */
+/** StrategyRegistry's strategy codes. */
+export const STRATEGY_CODES: Record<number, StrategyKind> = { 1: 'perps', 2: 'options' }
+
+/** Subaccount, strategy and limits from the registry when it is configured, else undefined. */
 export async function registryTarget(name: string): Promise<VaultTarget | undefined> {
   const registry = address('REGISTRY_ADDRESS')
   const rpc = env('L1_RPC_URL')
   if (!registry || !rpc) return undefined
   const client = createPublicClient({ transport: http(rpc) })
   const p = await client.readContract({ address: registry, abi: registryAbi, functionName: 'params', args: [vaultKey(name)] })
-  return { name, subaccountId: Number(p.subaccountId), assets: [...p.assets], source: 'registry' }
+  const strategy = STRATEGY_CODES[p.strategy]
+  if (!strategy) throw new Error(`${name}: unknown strategy code ${p.strategy} in the registry`)
+  return { name, subaccountId: Number(p.subaccountId), strategy, assets: [...p.assets], maxExposureBps: p.maxExposureBps, source: 'registry' }
 }
 
 export interface Guardian {

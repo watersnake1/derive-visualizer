@@ -1,30 +1,34 @@
 import { describe, expect, it } from 'vitest'
-import { EXITS, THRESHOLDS } from '../../src/domain/sleeves'
+import { OPTIONS, PERPS, SIGNAL } from '../../src/domain/trend'
+import { VAULTS } from '../../src/domain/vaults'
 import { canonicalConfig, canonicalJson, configHash } from './config'
 import { leafOf, merkleProof, merkleRoot, verifyProof } from './merkle'
-import { VAULTS } from '../../src/domain/vaults'
 
 describe('config', () => {
   it('canonical JSON sorts keys at every level and drops undefined', () => {
     expect(canonicalJson({ b: 1, a: { d: [2, { z: 1, y: 2 }], c: undefined } })).toBe('{"a":{"d":[2,{"y":2,"z":1}]},"b":1}')
   })
 
-  it('the hash covers every threshold and exit rule', () => {
-    const v = VAULTS.PRIME
-    const cfg = canonicalConfig(v)
-    expect(cfg.thresholds).toBe(THRESHOLDS)
-    expect(cfg.exits).toBe(EXITS)
-    expect(cfg.mode).toBe('directional')
-    expect(cfg.directional.budgetPct).toBe(5)
-    expect(configHash(v)).toMatch(/^0x[0-9a-f]{64}$/)
-    expect(configHash(v)).not.toBe(configHash(VAULTS.RWA))
-    expect(configHash({ ...v, riskBps: v.riskBps + 1 })).not.toBe(configHash(v))
+  it('each hash covers the signal and its own strategy, and nothing of the other', () => {
+    const perps = canonicalConfig(VAULTS.TREND_PERPS)
+    const options = canonicalConfig(VAULTS.TREND_OPTIONS)
+    expect(perps.signal).toBe(SIGNAL)
+    expect('perps' in perps && perps.perps).toBe(PERPS)
+    expect('options' in options && options.options).toBe(OPTIONS)
+    expect('options' in perps).toBe(false)
+    expect('perps' in options).toBe(false)
+    expect(configHash(VAULTS.TREND_PERPS)).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(configHash(VAULTS.TREND_PERPS)).not.toBe(configHash(VAULTS.TREND_OPTIONS))
+    expect(configHash({ ...VAULTS.TREND_PERPS, maxExposureBps: 14_000 })).not.toBe(configHash(VAULTS.TREND_PERPS))
   })
 
-  it('vaults only hold assets and pairs from their own risk universe', () => {
-    expect(VAULTS.PRIME.assets).toEqual(['BTC', 'ETH'])
-    expect(VAULTS.PRIME.pairs).toEqual([['ETH', 'BTC']])
-    for (const v of Object.values(VAULTS)) for (const [a, b] of v.pairs) expect(v.assets.includes(a) && v.assets.includes(b)).toBe(true)
+  it('both vaults trade BTC and ETH half and half, within their registry limits', () => {
+    for (const v of Object.values(VAULTS)) {
+      expect(v.assets).toEqual(['BTC', 'ETH'])
+      expect(Object.values(v.weights).reduce((a, b) => a + b, 0)).toBe(1)
+    }
+    expect(PERPS.bullExposure * 10_000).toBeLessThanOrEqual(VAULTS.TREND_PERPS.maxExposureBps)
+    expect(OPTIONS.callsPerNav * 10_000).toBeLessThanOrEqual(VAULTS.TREND_OPTIONS.maxExposureBps)
   })
 })
 

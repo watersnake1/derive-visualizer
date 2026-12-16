@@ -10,6 +10,6 @@ import { VAULTS } from '../../src/domain/vaults'
 
 const json = process.argv.includes('--json')
 for (const v of Object.values(VAULTS)) {
-  console.log(`${v.name}\n  vaultKey   ${vaultKey(v.name)}\n  paramsHash ${configHash(v)}\n  managerId  ${v.managerId}\n  assets     ${v.assets.join(', ')}\n  pairs      ${v.pairs.map((p) => p.join('/')).join(', ') || '–'}`)
+  console.log(`${v.name} (${v.label})\n  vaultKey   ${vaultKey(v.name)}\n  paramsHash ${configHash(v)}\n  managerId  ${v.managerId}\n  assets     ${v.assets.map((a) => `${a} ${v.weights[a]! * 100}%`).join(', ')}\n  limits     exposure ≤ ${v.maxExposureBps / 10_000}× NAV${v.maxPremiumBps ? `, premium ≤ ${v.maxPremiumBps / 100}% of NAV per roll` : ''}`)
   if (json) console.log(canonicalJson(canonicalConfig(v)))
 }

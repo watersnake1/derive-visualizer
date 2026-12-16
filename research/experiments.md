@@ -2,7 +2,11 @@
 
 Each entry records a hypothesis written before testing, how it was tested, and the result. Raw
 runs are in `trials.jsonl`. A change is adopted only if it passes the regression rule
-(`src/domain/research.ts`) and then runs in the keeper's dry run for at least 4 weeks.
+(`scripts/trendResearch.ts`) and then runs in the keeper's dry run for at least 4 weeks.
+
+Entries 1–6 tested strategies that have since been removed: the five market-neutral setups and the
+bull/bear option books. Their code is in git history up to commit `d6acc5c`. Entry 7 is the
+strategy both vaults run now.
 
 ## 1. Correct the VRP forecast's bias (2026-12-15) — rejected
 
@@ -254,3 +258,57 @@ across scenarios. Each lever moves return between scenarios: towards rallies (la
 perps, more budget), towards V-shapes (long/short), or towards nothing happening (a smaller budget).
 At 50% vol over six months, a +50% path and a flat path look alike for most of the window, so any rule
 that pays more in one pays for it in the other. The remaining choice is which scenario to favour.
+
+## 7. Trend vaults: beat spot in trends (2026-12-16) — adopted
+
+**Goal** (set by the product, not tuned for): in an uptrend, return more than holding spot; in a
+downtrend, lose less than spot or make money. Sideways markets are where any such strategy pays.
+
+**Reasoning.** Beating spot when it rises needs more than 1× exposure, and beating it when it falls
+needs less than 1×. That can come from a trend signal (exposure changes on the signal), from
+convexity (calls: exposure grows as price rises and shrinks as it falls), or both.
+
+**Test** (`scripts/experiments/trend.ts`). BTC/ETH 50/50 on Deribit's daily history. Prices and
+funding run from 2020 and DVOL from 2021-03-24, so the test spans March 2021 to December 2026: the
+2021 top and crash, the 2022 bear market, the 2023–24 recovery and the 2025–26 decline.
+- Signals tried: the vault rule (20-day return and 50-day average must agree), a 50/200-day average
+  cross, price vs its 100-day average, and 90-day momentum.
+- Exposures tried: 1×, 1.25×, 1.5× and 2× long in perps; long/short versions; at-the-money calls on
+  2× (60 and 90 days); calls held always, with no signal; and blends of these.
+- Costs: perps pay 0.05% per trade and Deribit's actual daily funding. Calls are priced off DVOL ×
+  0.94 (Derive's ATM vol ÷ DVOL this year) with 1 vol pt of spread and Derive fees.
+- Each strategy was scored on every rolling 90- and 180-day window, by how often it beat spot in
+  uptrends (spot > +20%) and in downtrends (spot < −20%).
+
+**Result.**
+- **The signal matters more than the instrument.** The vault rule did best by far. The 50/200 cross
+  and 90-day momentum lost most of the money with leverage. It held up in 2021–23, before the rule was
+  designed (on 2026 data), but two correlated coins over six years is about five major trends.
+- **Leverage trades uptrend wins for downtrend protection and drawdown:**
+
+| Exposure in a bull / bear regime | Beats spot in uptrends | in downtrends | 5.7 years | Max drawdown |
+|---|---|---|---|---|
+| spot 50/50 | – | – | −7% | −77% |
+| 1× perps / flat | 11% | 97% | +227% | −56% |
+| 1.5× perps / flat | 69% | 76% | +343% | −72% |
+| 2× perps / flat | 83% | 70% | +392% | −83% |
+| 2× ATM calls, 60 days / flat | 67% | 86% | +326% | −69% |
+| 2× calls held always, no signal | 68% | 65% | +10% | −87% |
+
+- **The trend vaults lead because they sat out the crashes, not because they beat spot every year.**
+  In 2024 spot made +76% while the vaults made +19% (perps) and +27% (calls): the rally kept stopping
+  and starting, so the signal got in late and was shaken out several times. In 2022 they still lost
+  about half, because bear-market rallies pulled them back in.
+
+**Decision** (the product's choice between the options above). Two vaults: TREND_PERPS (1.5× perps
+when the trend is up, flat when it is down) and TREND_OPTIONS (at-the-money calls on 2×, ~60 days,
+rolled at expiry, sold when the trend turns down). Both are BTC/ETH 50/50 and use the vault rule. The
+RWA vault is dropped: there is not enough RWA history to test anything.
+
+**Implementation notes.**
+- The domain engine (`src/domain/trend.ts`) warms the signal up on data before the start date, so it
+  begins March 2021 already in the right regime. Over the same window it shows $47.2k (perps) and
+  $43.7k (calls) per $10k, against $44.3k and $42.6k in the experiment script, which starts cold.
+- Live, the calls are the listed expiry closest to 60 days within 45–75 days, at the listed strike
+  closest to the forward. BTC strikes are $5,000 apart there, so "at the money" can be ~5% away.
+- `pnpm research` scores both vaults; the regression rule is in `scripts/trendResearch.ts`.

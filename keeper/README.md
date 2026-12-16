@@ -1,23 +1,25 @@
 # Keeper (dry run)
 
-Runs the strategy tab's sleeves for the two vaults. It uses the same domain code as the web app, so it makes the same decisions the tab shows:
+Runs the two trend vaults. It uses the same domain code as the web app, so it makes the same decisions the strategy tab shows:
 
 | Step | Code |
 |---|---|
-| Signals | `computeSignals` from `src/domain/signals.ts` |
-| Proposals | `proposalsFor` and `relativeValue` from `src/domain/sleeves.ts` |
-| Ticket checks and risk limits | `buildTicket` from `src/domain/ticket.ts` |
-| Price-based exits | `markPosition` from `src/domain/paper.ts` |
-| Signal-based exits | `EXITS`, via `signalExits` in `src/domain/vaultCycle.ts` (the same exits the backtest applies) |
+| Trend signal | `trendState` / `regimeFor` from `src/domain/trend.ts` |
+| Targets | `perpTarget`, `callQty` and `pickCall` from `src/domain/trend.ts` |
+| One cycle | `runCycle` from `src/domain/vaultCycle.ts` |
+| Live data | `loadTrendMarket` from `src/api/trendMarket.ts` (the same loader the tab uses) |
 
-**It sends no orders.** Each cycle it marks a paper book, opens trades whose signal is on and whose ticket checks all pass, and closes trades whose exit fires. It writes every decision to a daily journal, and that forward record is what the 8-week go-live gate is judged on. `--live` refuses to start: placing orders needs Derive order signing with the vault session key, and the gates in [../contracts/README.md](../contracts/README.md) come first.
+**It sends no orders.** Every cycle (5 minutes) it marks a paper book: perp P&L and funding, call marks, and settlement of expired calls. Once per UTC day, after the 00:00 close, it reads the trend and trades the paper book to the target:
+- **TREND_PERPS:** 1.5× of each half in perps while that asset trends up, flat otherwise.
+- **TREND_OPTIONS:** buys at-the-money calls on 2× the half when the trend turns up, about 60 days out. It rolls them at expiry and sells them when the trend turns down.
+
+Fills are at the touch (ask to buy, bid to sell) plus Derive's fees. Every decision goes to a daily journal, and that forward record is what the go-live gate is judged on. `--live` refuses to start: placing orders needs Derive order signing with the vault session key, and the gates in [../contracts/README.md](../contracts/README.md) come first.
 
 ```bash
-pnpm keeper                              # both vaults, a cycle every 5 minutes, plus the daily recorder
-pnpm keeper --once --vault RWA           # one cycle
-pnpm keeper --root --vault PRIME --day 2026-12-15   # that day's DecisionLog root
-pnpm keeper --fills [--days 30]          # would resting at the model price have filled?
-pnpm keeper:config [--json]              # paramsHash per vault (and the canonical JSON)
+pnpm keeper                                    # both vaults, a cycle every 5 minutes
+pnpm keeper --once --vault TREND_OPTIONS       # one cycle
+pnpm keeper --root --vault TREND_PERPS --day 2026-12-16   # that day's DecisionLog root
+pnpm keeper:config [--json]                    # paramsHash per vault (and the canonical JSON)
 ```
 
 Run it from the repo root on an always-on host (VM or container), not Vercel, for example under systemd:
@@ -30,25 +32,19 @@ Restart=always
 Environment=KEEPER_DATA_DIR=/var/lib/keeper
 ```
 
-### Daily recorder
-
-Once per UTC day the keeper runs the history recorder (`pnpm record --days 3`) for all 12 assets on its host. The recorder refreshes the surface, the flow and, new, a **quote snapshot**: the near-the-money bid–ask spread in vol points (3–14 days and 15–45 days), how many options are quoted on both sides, and the size at the touch. Backtests assume a flat spread; these snapshots are the measured one. Nothing is committed from the host. Set `KEEPER_NO_RECORD=1` to skip it.
-
-### Fill measurement (shadow orders)
-
-The paper book assumes every order crosses the spread. Each leg the keeper opens or closes also gets a **shadow order** at the patient price: the model price for entries, Derive's mark for exits. It is kept for up to 24 hours. A shadow buy counts as filled once the tape prints at or below its price, or the ask comes down to it; a sell, the reverse. Each outcome is a `fill` record in the journal with the wait and the spread it would have saved, and `--fills` summarises the fill rate per vault, asset and stage. That says whether resting orders are a realistic way to stop paying the spread.
-
 ## Files
 
 | File | Role |
 |---|---|
-| `src/domain/vaults.ts` | PRIME (BTC, ETH; manager 5) and RWA (NVDA, ANT, US500, US100, XAUT, WTI; manager 8). Pairs are limited to each universe; sizing and limits come from `DEFAULT_SETTINGS` and `LIMITS`; each asset is its own concentration bucket. Lives in `src/domain` so the strategy tab can show the same vaults. |
-| `config.ts` | Canonical config JSON: thresholds, exits, fees, sizing, limits, assets. Its keccak256 is the registry's `paramsHash`. |
-| `src/domain/vaultCycle.ts` | One cycle as a pure function: shadow orders resolve, exits run, then entries, then a summary record. |
-| `market.ts` | Live Derive data in Node: the chain (`scripts/chain.ts`), SVI feeds, 24h trades, history file. |
-| `store.ts` | `keeper/data/<VAULT>/state.json` (the book, written atomically) and `journal/<day>.jsonl`, one canonical-JSON decision per line. |
+| `src/domain/vaults.ts` | TREND_PERPS and TREND_OPTIONS: BTC/ETH 50/50 on manager 5, the strategy, and the exposure and premium limits the registry publishes. Lives in `src/domain` so the strategy tab shows the same vaults. |
+| `config.ts` | Canonical config JSON: the signal, the vault's own strategy settings, weights, limits and fees. Its keccak256 is the registry's `paramsHash`. Each vault's hash covers only its own strategy. |
+| `src/domain/vaultCycle.ts` | One cycle as a pure function: mark the book, read the signal after a new daily close, trade to the target, record. |
+| `market.ts` | Live Derive data in Node: 150 daily index closes, the perp quote, and for the options vault the chain in the 45–75 day window plus the expiries it holds. |
+| `store.ts` | `keeper/data/<VAULT>/state.json` (the paper book, written atomically) and `journal/<day>.jsonl`, one canonical-JSON decision per line. |
 | `merkle.ts` | Daily root over journal lines, matching `DecisionLog.verify`. A shared test vector is checked on both sides. |
-| `registry.ts` | Optional read-only `canTrade` check. With `REGISTRY_ADDRESS` and `L1_RPC_URL` set, a hash mismatch stops the cycle, and a halt allows exits only. |
+| `registry.ts` | Optional read-only `canTrade` check. With `REGISTRY_ADDRESS` and `L1_RPC_URL` set, a hash mismatch stops the cycle. A halt lets the book shrink but not grow. |
+
+A state file from the earlier option-book keeper (version 1) is refused with a message: delete it to start a fresh paper book.
 
 ## Env
 
@@ -56,7 +52,7 @@ All env vars are optional, and none of them are secrets.
 
 | Var | Effect |
 |---|---|
-| `KEEPER_NAV` | Paper NAV per vault, default 10000 |
+| `KEEPER_NAV` | Starting paper NAV per vault, default 10000 |
 | `KEEPER_DATA_DIR` | Where the books and journals are written |
 | `REGISTRY_ADDRESS`, `L1_RPC_URL` | Enable the on-chain params check |
 

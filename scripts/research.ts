@@ -1,74 +1,46 @@
 /**
- * Strategy research harness (see src/domain/research.ts).
+ * Research harness for the trend vaults: both vaults against holding spot on Deribit's daily BTC/ETH
+ * history, and the current settings against the accepted ones (research/accepted.json).
  *
- *   pnpm research                    # current settings vs research/accepted.json, per vault and block
- *   pnpm research --sweep [--weights-only]   # purged blocked CV over the parameter grids
- *   pnpm research --accept "why"     # make the current settings the accepted baseline
- *
- * Every run is appended to research/trials.jsonl, so the number of things tried stays on record.
+ *   pnpm research                     # plain summary and the regression check
+ *   pnpm research --accept "why"      # make the current settings the accepted baseline
+ *   pnpm trend:data                   # refresh the history first (public/data/trend)
  */
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { buildDays, type Day } from '../src/domain/backtest'
-import type { AssetHistory } from '../src/domain/history'
-import { compareConfigs, COST_LEVELS, crossValidate, currentConfig, scoreVault, type Grid, type StrategyConfig } from '../src/domain/research'
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+import { backtest, backtestStart, maxDrawdown, yearlyReturns } from '../src/domain/trend'
 import { VAULTS } from '../src/domain/vaults'
-import { OUT_DIR } from './historyJob'
-
-const DIR = join(process.cwd(), 'research')
-const ACCEPTED = join(DIR, 'accepted.json')
-const TRIALS = join(DIR, 'trials.jsonl')
-
-export function loadDays(): Map<string, Day[]> {
-  const assets = [...new Set(Object.values(VAULTS).flatMap((v) => v.assets))]
-  return new Map(assets.map((a) => [a, buildDays(JSON.parse(readFileSync(join(OUT_DIR, `${a}.json`), 'utf8')) as AssetHistory)]))
-}
-export const loadAccepted = (): StrategyConfig & { acceptedAt: string; note: string } => JSON.parse(readFileSync(ACCEPTED, 'utf8'))
-
-const GRIDS: Record<string, Grid> = {
-  sellVol: { vrpZ: [0.5, 0.75, 1, 1.25, 1.5, 2], sellVolTakeProfit: [0.3, 0.5, 0.75], maxTermForSelling: [0, 2, 4], closeDaysLeft: [5, 7, 10] },
-  buyConvexity: { vrpZ: [0.5, 0.75, 1, 1.25, 1.5, 2], buyConvexityTakeProfit: [0.5, 1, 2] },
-  skew: { skewZ: [1, 1.25, 1.5, 2, 2.5], maxRealizedSkew: [1.1, 1.25, 1.5], skewStop: [0.3, 0.5, 0.75], closeDaysLeft: [5, 7, 10] },
-  calendar: { termZ: [0.5, 0.75, 1, 1.5, 2] },
-  relativeValue: { rvGap: [0.1, 0.15, 0.2, 0.25, 0.3], rvGapClose: [0.25, 0.5, 0.75], closeDaysLeft: [5, 7, 10] },
-}
+import { ACCEPTED_PATH, compare, currentConfig, loadAccepted, loadSeries, scoreAll, scoreOnAcceptedData, TRIALS_PATH, type Accepted } from './trendResearch'
 
 const argv = process.argv.slice(2)
-const pct = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(2)}%`
-const log = (entry: object) => appendFileSync(TRIALS, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`)
-const days = loadDays()
-const current = currentConfig()
+const series = loadSeries()
+const from = backtestStart(series, 'options')
+const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`
+const usd = (x: number) => `$${Math.round(x).toLocaleString('en-US')}`
+
+const rows = [
+  { name: 'Spot 50/50 (buy and hold)', r: backtest(series, 'spot', from) },
+  ...Object.values(VAULTS).map((v) => ({ name: v.label, r: backtest(series, v.strategy, from) })),
+]
+const years = yearlyReturns(rows[0]!.r).map((y) => y.year)
+console.log(`$10,000 invested ${rows[0]!.r.dates[0]}, worth on ${rows[0]!.r.dates.at(-1)}, worst fall, and return by calendar year\n`)
+console.log(`${''.padEnd(30)}${'worth'.padStart(10)}${'worst'.padStart(8)}${years.map((y) => y.padStart(8)).join('')}`)
+for (const { name, r } of rows) console.log(`${name.padEnd(30)}${usd(10_000 * r.nav.at(-1)!).padStart(10)}${pct(maxDrawdown(r.nav)).padStart(8)}${yearlyReturns(r).map((y) => pct(y.ret).padStart(8)).join('')}`)
+
+const now = scoreAll(series)
+console.log('\nHow often each vault beat spot over 90-day windows (spot up / down more than 20%)')
+for (const v of Object.values(VAULTS)) console.log(`  ${v.label.padEnd(28)} uptrends ${pct(now.vaults[v.name].beatsUp).slice(1)}, downtrends ${pct(now.vaults[v.name].beatsDown).slice(1)}`)
 
 if (argv.includes('--accept')) {
-  const note = argv[argv.indexOf('--accept') + 1] ?? ''
-  if (!note || note.startsWith('--')) throw new Error('say why: pnpm research --accept "reason"')
-  writeFileSync(ACCEPTED, `${JSON.stringify({ ...current, acceptedAt: new Date().toISOString().slice(0, 10), note }, null, 2)}\n`)
-  log({ kind: 'accept', note, config: current })
-  console.log(`accepted the current settings: ${note}`)
-} else if (argv.includes('--sweep')) {
-  const weightsOnly = argv.includes('--weights-only')
-  const grids = weightsOnly ? {} : GRIDS
-  const tried = Object.values(grids).reduce((n, g) => n + Object.values(g).reduce((m, vs) => m * (vs?.length ?? 1), 1), 0)
-  for (const v of Object.values(VAULTS))
-    for (const cost of COST_LEVELS) {
-      const folds = crossValidate(v, days, current, grids, cost)
-      const mb = folds.reduce((a, f) => a + f.baseline, 0) / folds.length
-      const mt = folds.reduce((a, f) => a + f.tuned, 0) / folds.length
-      const wins = folds.filter((f) => f.tuned > f.baseline + 1e-9).length
-      const pass = mt > mb && wins > folds.length / 2
-      console.log(`${v.name} @${cost}pt  ${folds.length} folds  current ${pct(mb)}/30d  tuned ${pct(mt)}/30d  better in ${wins}/${folds.length}  ${pass ? 'PASS' : 'FAIL'}`)
-      for (const f of folds) console.log(`   B${f.block + 1}  ${pct(f.baseline)} → ${pct(f.tuned)}   ${Object.entries(f.picks).map(([s, p]) => `${s}:w${p.weight}${Object.keys(p.params).length ? ` ${JSON.stringify(p.params)}` : ''}`).join(' ')}`)
-      log({ kind: 'sweep', vault: v.name, costPts: cost, weightsOnly, configsTried: tried, folds: folds.length, current: mb, tuned: mt, wins, pass })
-    }
-} else {
+  const why = argv[argv.indexOf('--accept') + 1]
+  if (!why || why.startsWith('--')) throw new Error('--accept needs a reason: pnpm research --accept "why"')
+  const accepted: Accepted = { acceptedAt: new Date().toISOString(), why, dataEnd: now.to, config: currentConfig(), scores: now }
+  writeFileSync(ACCEPTED_PATH, `${JSON.stringify(accepted, null, 2)}\n`)
+  appendFileSync(TRIALS_PATH, `${JSON.stringify({ at: accepted.acceptedAt, kind: 'accept', why, dataEnd: now.to, config: accepted.config, scores: now })}\n`)
+  console.log(`\naccepted as the baseline (data to ${now.to}): ${why}`)
+} else if (existsSync(ACCEPTED_PATH)) {
   const accepted = loadAccepted()
-  for (const v of Object.values(VAULTS)) {
-    const s = scoreVault(v, days, current, 1)
-    console.log(`${v.name} @1pt · ${s.blocks.length} blocks · ${s.trades} trades`)
-    for (const [sleeve, r] of Object.entries(s.bySleeve)) console.log(`   ${sleeve.padEnd(14)} ${r.map(pct).join(' ')}`)
-    console.log(`   ${'total'.padEnd(14)} ${s.total.map(pct).join(' ')}`)
-  }
-  const results = compareConfigs(days, accepted, current)
-  for (const c of results) console.log(`${c.vault} @${c.costPts}pt vs accepted (${accepted.acceptedAt}): ${c.pass ? 'PASS' : 'FAIL'} ${pct(c.baseline.mean)} → ${pct(c.candidate.mean)} per 30d${c.reasons.length ? ` — ${c.reasons.join('; ')}` : ''}`)
-  log({ kind: 'compare', results: results.map(({ vault, costPts, pass, baseline, candidate }) => ({ vault, costPts, pass, baseline, candidate })) })
-}
+  const results = compare(accepted.scores, scoreOnAcceptedData(series, accepted))
+  console.log(`\nRegression check against the settings accepted ${accepted.acceptedAt.slice(0, 10)} (data to ${accepted.dataEnd})`)
+  for (const r of results) console.log(`  ${r.vault.padEnd(14)} ${r.pass ? 'PASS' : 'FAIL'}${r.reasons.length ? ` — ${r.reasons.join('; ')}` : ''}`)
+  appendFileSync(TRIALS_PATH, `${JSON.stringify({ at: new Date().toISOString(), kind: 'check', config: currentConfig(), results })}\n`)
+} else console.log('\nno accepted baseline yet: pnpm research --accept "why"')

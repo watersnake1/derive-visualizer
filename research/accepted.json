@@ -1,68 +1,55 @@
 {
-  "thresholds": {
-    "vrpZ": 1,
-    "vrpRatioRich": 1.15,
-    "vrpRatioCheap": 0.87,
-    "maxSpreadPts": 5,
-    "maxTermForSelling": 2,
-    "skewZ": 1.5,
-    "skewRaw": 0.22,
-    "maxRealizedSkew": 1.25,
-    "termZ": 1,
-    "termRaw": 3,
-    "rvGap": 0.15,
-    "minPairCorrelation": 0.5,
-    "executionCostPts": 2
+  "acceptedAt": "2026-12-16T15:54:24.446Z",
+  "why": "Trend vaults replace the option books: TREND_PERPS 1.5× perps and TREND_OPTIONS 2× ATM calls, both flat in downtrends (experiments.md #7)",
+  "dataEnd": "2026-12-15",
+  "config": {
+    "signal": {
+      "fastDays": 20,
+      "slowDays": 50
+    },
+    "perps": {
+      "bullExposure": 1.5,
+      "bearExposure": 0
+    },
+    "options": {
+      "callsPerNav": 2,
+      "moneyness": 1,
+      "tenorDays": 60,
+      "minTenorDays": 45,
+      "maxTenorDays": 75
+    },
+    "costs": {
+      "perpTrade": 0.0005,
+      "optionVolPts": 1,
+      "atmPerDvol": 0.94
+    },
+    "weights": {
+      "BTC": 0.5,
+      "ETH": 0.5
+    }
   },
-  "exits": {
-    "sellVolTakeProfit": 0.5,
-    "buyConvexityTakeProfit": 1,
-    "closeDaysLeft": 7,
-    "skewStop": 0.5,
-    "rvGapClose": 0.5
-  },
-  "sleeves": {
-    "PRIME": [
-      "sellVol",
-      "buyConvexity",
-      "skew",
-      "calendar",
-      "relativeValue"
-    ],
-    "RWA": [
-      "sellVol",
-      "buyConvexity",
-      "skew",
-      "calendar",
-      "relativeValue"
-    ]
-  },
-  "modes": {
-    "PRIME": "directional",
-    "RWA": "directional"
-  },
-  "directional": {
-    "budgetPct": 5,
-    "coreShare": 0.8,
-    "tenorDays": 35,
-    "minTenorDays": 21,
-    "maxTenorDays": 50,
-    "minMultiple": 5,
-    "maxMultiple": 10,
-    "bullMaxMove": 1.5,
-    "bearMove": 1.5,
-    "bearMinMove": 1,
-    "bearMaxMove": 2.25,
-    "hedgeMove": 2,
-    "kickerMove": 1.5,
-    "takeProfitShare": 0.8,
-    "cooldownDays": 28,
-    "richZ": 1,
-    "maxWaitDays": 7,
-    "richSize": 0.5,
-    "fastDays": 20,
-    "slowDays": 50
-  },
-  "acceptedAt": "2026-12-15",
-  "note": "Product decision (2026-12-15): PRIME and RWA switch to directional mode. Each asset holds a bull or bear book for its trend regime, with a 5% of NAV monthly premium budget, so the worst month is the budget by design. Mean 30-day return: PRIME +3.05% vs -0.29%, RWA -0.30% vs -1.81% at 1 vol pt."
+  "scores": {
+    "from": "2021-03-24",
+    "to": "2026-12-15",
+    "spot": {
+      "final": 0.9684727524931511,
+      "maxDrawdown": -0.7661462774191761,
+      "beatsUp": 0,
+      "beatsDown": 0
+    },
+    "vaults": {
+      "TREND_PERPS": {
+        "final": 4.72041265383335,
+        "maxDrawdown": -0.7220026513354179,
+        "beatsUp": 0.6914893617021277,
+        "beatsDown": 0.7605633802816901
+      },
+      "TREND_OPTIONS": {
+        "final": 4.367367548623822,
+        "maxDrawdown": -0.6869358445629297,
+        "beatsUp": 0.6702127659574468,
+        "beatsDown": 0.8591549295774648
+      }
+    }
+  }
 }

@@ -8,26 +8,23 @@ contract StrategyRegistryTest is Test {
     StrategyRegistry reg;
     address governor = makeAddr("governor");
     address guardian = makeAddr("guardian");
-    bytes32 constant PRIME = keccak256("PRIME");
+    bytes32 constant PERPS = keccak256("TREND_PERPS");
     bytes32 constant HASH = keccak256("config-v1");
 
     function setUp() public {
         reg = new StrategyRegistry(governor, guardian);
     }
 
-    function primeParams() internal pure returns (StrategyRegistry.Params memory p) {
+    function perpsParams() internal pure returns (StrategyRegistry.Params memory p) {
         string[] memory assets = new string[](2);
         (assets[0], assets[1]) = ("BTC", "ETH");
         p = StrategyRegistry.Params({
             subaccountId: 123_001,
             managerId: 5,
             depositAsset: 0x57B03E14d409ADC7fAb6CFc44b5886CAD2D5f02b,
-            enabledSleeves: 0x1f,
-            riskBps: 200,
-            premiumBps: 75,
-            maxOpenRiskBps: 1000,
-            maxBucketShareBps: 6000,
-            liquidityBufferBps: 2000,
+            strategy: 1,
+            maxExposureBps: 15_000,
+            maxPremiumBps: 0,
             paramsHash: HASH,
             paramsUri: "ipfs://config-v1",
             assets: assets
@@ -36,90 +33,121 @@ contract StrategyRegistryTest is Test {
 
     function test_setParams_storesAndVersions() public {
         vm.prank(governor);
-        reg.setParams(PRIME, primeParams());
-        (bytes32 h, uint32 version,, bool halted) = reg.status(PRIME);
+        reg.setParams(PERPS, perpsParams());
+        (bytes32 h, uint32 version,, bool halted) = reg.status(PERPS);
         assertEq(h, HASH);
         assertEq(version, 1);
         assertFalse(halted);
-        assertEq(reg.params(PRIME).assets[1], "ETH");
+        assertEq(reg.params(PERPS).assets[1], "ETH");
         assertEq(reg.vaultCount(), 1);
 
-        StrategyRegistry.Params memory p = primeParams();
+        StrategyRegistry.Params memory p = perpsParams();
         p.paramsHash = keccak256("config-v2");
         vm.prank(governor);
-        reg.setParams(PRIME, p);
-        (, version,,) = reg.status(PRIME);
+        reg.setParams(PERPS, p);
+        (, version,,) = reg.status(PERPS);
         assertEq(version, 2);
         assertEq(reg.vaultCount(), 1);
     }
 
     function test_canTrade_needsMatchingHashAndNotHalted() public {
-        assertFalse(reg.canTrade(PRIME, HASH), "unknown vault");
+        assertFalse(reg.canTrade(PERPS, HASH), "unknown vault");
         vm.prank(governor);
-        reg.setParams(PRIME, primeParams());
-        assertTrue(reg.canTrade(PRIME, HASH));
-        assertFalse(reg.canTrade(PRIME, keccak256("drifted")));
+        reg.setParams(PERPS, perpsParams());
+        assertTrue(reg.canTrade(PERPS, HASH));
+        assertFalse(reg.canTrade(PERPS, keccak256("drifted")));
 
         vm.prank(guardian);
-        reg.halt(PRIME);
-        assertFalse(reg.canTrade(PRIME, HASH));
+        reg.halt(PERPS);
+        assertFalse(reg.canTrade(PERPS, HASH));
 
         vm.prank(guardian);
         vm.expectRevert();
-        reg.resume(PRIME);
+        reg.resume(PERPS);
         vm.prank(governor);
-        reg.resume(PRIME);
-        assertTrue(reg.canTrade(PRIME, HASH));
+        reg.resume(PERPS);
+        assertTrue(reg.canTrade(PERPS, HASH));
     }
 
     function test_onlyGovernorSets() public {
-        StrategyRegistry.Params memory p = primeParams();
+        StrategyRegistry.Params memory p = perpsParams();
         vm.prank(guardian);
         vm.expectRevert();
-        reg.setParams(PRIME, p);
+        reg.setParams(PERPS, p);
+    }
+
+    function optionsParams() internal pure returns (StrategyRegistry.Params memory p) {
+        p = perpsParams();
+        p.subaccountId = 123_002;
+        p.strategy = 2;
+        p.maxExposureBps = 20_000;
+        p.maxPremiumBps = 4000;
+    }
+
+    function test_acceptsBothStrategies() public {
+        vm.startPrank(governor);
+        reg.setParams(PERPS, perpsParams());
+        reg.setParams(keccak256("TREND_OPTIONS"), optionsParams());
+        vm.stopPrank();
+        assertEq(reg.params(PERPS).strategy, reg.STRATEGY_PERPS());
+        assertEq(reg.params(keccak256("TREND_OPTIONS")).strategy, reg.STRATEGY_OPTIONS());
+        assertEq(reg.params(keccak256("TREND_OPTIONS")).maxPremiumBps, 4000);
+        assertEq(reg.vaultCount(), 2);
     }
 
     function test_rejectsOutOfBoundsParams() public {
         StrategyRegistry.Params memory p;
 
-        p = primeParams();
-        p.riskBps = 501;
-        expectInvalid(p, "riskBps");
+        p = perpsParams();
+        p.strategy = 0;
+        expectInvalid(p, "strategy");
 
-        p = primeParams();
-        p.premiumBps = 300;
-        expectInvalid(p, "premiumBps");
+        p = perpsParams();
+        p.strategy = 3;
+        expectInvalid(p, "strategy");
 
-        p = primeParams();
-        p.maxOpenRiskBps = 5001;
-        expectInvalid(p, "maxOpenRiskBps");
+        p = perpsParams();
+        p.maxExposureBps = 0;
+        expectInvalid(p, "maxExposureBps");
 
-        p = primeParams();
-        p.enabledSleeves = 0x20;
-        expectInvalid(p, "enabledSleeves");
+        p = perpsParams();
+        p.maxExposureBps = 20_001;
+        expectInvalid(p, "maxExposureBps");
 
-        p = primeParams();
+        p = perpsParams();
+        p.maxPremiumBps = 100; // perps pay no premium
+        expectInvalid(p, "maxPremiumBps");
+
+        p = optionsParams();
+        p.maxPremiumBps = 0;
+        expectInvalid(p, "maxPremiumBps");
+
+        p = optionsParams();
+        p.maxPremiumBps = 5001;
+        expectInvalid(p, "maxPremiumBps");
+
+        p = perpsParams();
         p.paramsHash = bytes32(0);
         expectInvalid(p, "paramsHash");
 
-        p = primeParams();
+        p = perpsParams();
         p.assets = new string[](0);
         expectInvalid(p, "assets");
 
-        p = primeParams();
+        p = perpsParams();
         p.subaccountId = 0;
         expectInvalid(p, "subaccountId");
     }
 
     function test_haltUnknownVaultReverts() public {
         vm.prank(guardian);
-        vm.expectRevert(abi.encodeWithSelector(StrategyRegistry.UnknownVault.selector, PRIME));
-        reg.halt(PRIME);
+        vm.expectRevert(abi.encodeWithSelector(StrategyRegistry.UnknownVault.selector, PERPS));
+        reg.halt(PERPS);
     }
 
     function expectInvalid(StrategyRegistry.Params memory p, string memory reason) internal {
         vm.prank(governor);
         vm.expectRevert(abi.encodeWithSelector(StrategyRegistry.InvalidParams.selector, reason));
-        reg.setParams(PRIME, p);
+        reg.setParams(PERPS, p);
     }
 }

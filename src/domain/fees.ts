@@ -12,3 +12,12 @@ export const FEE_CAP = 0.125
 export function orderFee(index: number, price: number, qty: number): number {
   return qty > 0 ? BASE_FEE + Math.min(TAKER_RATE * index, FEE_CAP * price) * qty : 0
 }
+
+/** Base fee spread over an order of this size (USD notional) in the backtest. */
+export const REFERENCE_ORDER_USD = 10_000
+
+/** Per-contract fee in the backtest: the taker rate plus the base fee spread over a reference order. */
+export const feePerContract = (spot: number, price: number) => Math.min(TAKER_RATE * spot, FEE_CAP * price) + (BASE_FEE * spot) / REFERENCE_ORDER_USD
+
+/** Perp taker fee: Derive charges taker_fee_rate on notional (0.03% for BTC and ETH perps). */
+export const PERP_TAKER_RATE = 0.0003

@@ -20,8 +20,8 @@ contract CuratorControllerTest is Test {
     address stranger = makeAddr("stranger");
     address deriveUsdc = 0x57B03E14d409ADC7fAb6CFc44b5886CAD2D5f02b;
 
-    uint256 constant PRIME = 123_001;
-    uint256 constant RWA = 123_002;
+    uint256 constant PERPS = 123_001;
+    uint256 constant OPTIONS = 123_002;
 
     function setUp() public {
         vm.warp(1_800_000_000);
@@ -30,8 +30,8 @@ contract CuratorControllerTest is Test {
         usdc = new MockERC20();
         am.setUnderlying(deriveUsdc, usdc);
         vm.startPrank(governor);
-        ctl.setSubaccount(PRIME, true);
-        ctl.setSubaccount(RWA, true);
+        ctl.setSubaccount(PERPS, true);
+        ctl.setSubaccount(OPTIONS, true);
         vm.stopPrank();
     }
 
@@ -49,7 +49,7 @@ contract CuratorControllerTest is Test {
 
     function both() internal pure returns (uint256[] memory a) {
         a = new uint256[](2);
-        (a[0], a[1]) = (PRIME, RWA);
+        (a[0], a[1]) = (PERPS, OPTIONS);
     }
 
     function authorize(uint64 expiry) internal {
@@ -118,8 +118,8 @@ contract CuratorControllerTest is Test {
         uint256[] memory scopes = new uint256[](2);
         (scopes[0], scopes[1]) = (1, 18);
         vm.prank(governor);
-        ctl.authorizeTemporaryKey(stranger, uint64(block.timestamp + 1 days), scopes, one(PRIME));
-        assertEq(am.lastSubmitted().data, abi.encode(stranger, block.timestamp + 1 days, scopes, one(PRIME)));
+        ctl.authorizeTemporaryKey(stranger, uint64(block.timestamp + 1 days), scopes, one(PERPS));
+        assertEq(am.lastSubmitted().data, abi.encode(stranger, block.timestamp + 1 days, scopes, one(PERPS)));
     }
 
     function test_temporaryKey_rejectsAdminTransferAndKeyScopes() public {
@@ -127,7 +127,7 @@ contract CuratorControllerTest is Test {
         for (uint256 i; i < bad.length; ++i) {
             vm.prank(governor);
             vm.expectRevert(abi.encodeWithSelector(CuratorController.ScopeNotAllowed.selector, bad[i]));
-            ctl.authorizeTemporaryKey(stranger, uint64(block.timestamp + 1 hours), one(bad[i]), one(PRIME));
+            ctl.authorizeTemporaryKey(stranger, uint64(block.timestamp + 1 hours), one(bad[i]), one(PERPS));
         }
     }
 
@@ -135,7 +135,7 @@ contract CuratorControllerTest is Test {
         uint64 tooLong = uint64(block.timestamp + 1 days + 1);
         vm.prank(governor);
         vm.expectRevert(abi.encodeWithSelector(CuratorController.BadExpiry.selector, tooLong, block.timestamp + 1 days));
-        ctl.authorizeTemporaryKey(stranger, tooLong, one(1), one(PRIME));
+        ctl.authorizeTemporaryKey(stranger, tooLong, one(1), one(PERPS));
     }
 
     // ------------------------------------------------------ subaccount guards
@@ -189,7 +189,7 @@ contract CuratorControllerTest is Test {
         ctl.renewKeeper(keeper, uint64(block.timestamp + 1 days));
 
         vm.prank(governor);
-        ctl.authorizeTemporaryKey(stranger, uint64(block.timestamp + 1 hours), one(1), one(PRIME));
+        ctl.authorizeTemporaryKey(stranger, uint64(block.timestamp + 1 hours), one(1), one(PERPS));
         vm.prank(operator);
         vm.expectRevert(abi.encodeWithSelector(CuratorController.NotAKeeperKey.selector, stranger));
         ctl.renewKeeper(stranger, uint64(block.timestamp + 1 days));
@@ -198,9 +198,9 @@ contract CuratorControllerTest is Test {
     function test_renew_failsAfterSubaccountDeregistered() public {
         authorize(uint64(block.timestamp + 1 days));
         vm.prank(governor);
-        ctl.setSubaccount(RWA, false);
+        ctl.setSubaccount(OPTIONS, false);
         vm.prank(operator);
-        vm.expectRevert(abi.encodeWithSelector(CuratorController.SubaccountNotRegistered.selector, RWA));
+        vm.expectRevert(abi.encodeWithSelector(CuratorController.SubaccountNotRegistered.selector, OPTIONS));
         ctl.renewKeeper(keeper, uint64(block.timestamp + 2 days));
     }
 

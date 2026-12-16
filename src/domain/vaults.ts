@@ -1,65 +1,31 @@
-import { LIMITS } from './paper'
-import { DEFAULT_SETTINGS, RV_PAIRS, type SleeveId } from './sleeves'
+import { WEIGHTS, type StrategyKind } from './trend'
 
 /**
- * The two vaults. Each maps to one Derive risk universe (one subaccount → one manager → one
- * universe), so assets and relative-value pairs are limited to what that universe can trade.
- * Sizing and limits come from the same constants the strategy tab and the backtest use.
+ * The two vaults. Both trade BTC and ETH (half the NAV each) on Derive's BTC/ETH portfolio-margin
+ * universe and follow the same daily trend signal; they differ in how they hold the upside
+ * (src/domain/trend.ts).
  */
-export type TradeSleeve = Exclude<SleeveId, 'execution' | 'bull' | 'bear'>
-
-/**
- * neutral: the five market-neutral setups trade on their own.
- * directional: each asset holds the BULL or BEAR book for its trend regime; the neutral signals only
- * time entries (src/domain/directional.ts).
- */
-export type VaultMode = 'neutral' | 'directional'
-
 export interface VaultSpec {
-  name: 'PRIME' | 'RWA'
-  mode: VaultMode
-  /** Derive PM2 manager for the universe: 5 = PRIME, 8 = RWA. */
+  name: 'TREND_PERPS' | 'TREND_OPTIONS'
+  /** Shown in the app. */
+  label: string
+  strategy: StrategyKind
+  /** Derive PM2 manager for the BTC/ETH universe. */
   managerId: number
   assets: readonly string[]
-  pairs: readonly (readonly [string, string])[]
-  sleeves: readonly TradeSleeve[]
-  riskBps: number
-  premiumBps: number
-  maxOpenRiskBps: number
-  maxBucketShareBps: number
-  /** Share of NAV kept in USDC so withdrawals never force an unwind. */
-  liquidityBufferBps: number
+  weights: Readonly<Record<string, number>>
   /**
-   * Concentration buckets: no bucket may hold more than maxBucketShareBps of open risk. Every
-   * vault buckets per asset, so PRIME can hold BTC and ETH trades side by side (the strategy tab,
-   * spanning 12 assets, still treats all crypto as one bucket).
+   * Most the vault may hold, per unit of NAV: perp notional for TREND_PERPS, call notional for
+   * TREND_OPTIONS. Stored in the registry and enforced by the watchdog (with headroom for drift).
    */
-  buckets: Readonly<Record<string, string>>
+  maxExposureBps: number
+  /** TREND_OPTIONS: most a roll may spend on premium, of NAV. 0 for perps. */
+  maxPremiumBps: number
 }
 
-export const bucketIn = (v: VaultSpec) => (asset: string) => v.buckets[asset] ?? asset
-
-const ALL_SLEEVES: TradeSleeve[] = ['sellVol', 'buyConvexity', 'skew', 'calendar', 'relativeValue']
-const bps = (pct: number) => Math.round(pct * 100)
-
-function vault(name: VaultSpec['name'], managerId: number, assets: string[]): VaultSpec {
-  return {
-    name,
-    mode: 'directional',
-    managerId,
-    assets,
-    pairs: RV_PAIRS.filter(([a, b]) => assets.includes(a) && assets.includes(b)),
-    sleeves: ALL_SLEEVES,
-    riskBps: bps(DEFAULT_SETTINGS.riskPct),
-    premiumBps: bps(DEFAULT_SETTINGS.premiumPct),
-    maxOpenRiskBps: bps(LIMITS.maxOpenRiskPct),
-    maxBucketShareBps: bps(LIMITS.maxBucketShare * 100),
-    liquidityBufferBps: 2000,
-    buckets: Object.fromEntries(assets.map((a) => [a, a])),
-  }
-}
+const ASSETS = Object.keys(WEIGHTS)
 
 export const VAULTS: Record<VaultSpec['name'], VaultSpec> = {
-  PRIME: vault('PRIME', 5, ['BTC', 'ETH']),
-  RWA: vault('RWA', 8, ['NVDA', 'ANT', 'US500', 'US100', 'XAUT', 'WTI']),
+  TREND_PERPS: { name: 'TREND_PERPS', label: 'Trend · perps 1.5×', strategy: 'perps', managerId: 5, assets: ASSETS, weights: WEIGHTS, maxExposureBps: 15_000, maxPremiumBps: 0 },
+  TREND_OPTIONS: { name: 'TREND_OPTIONS', label: 'Trend · options (2× calls)', strategy: 'options', managerId: 5, assets: ASSETS, weights: WEIGHTS, maxExposureBps: 20_000, maxPremiumBps: 4_000 },
 }

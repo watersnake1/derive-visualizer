@@ -10,12 +10,11 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
-    "backfill": "tsx scripts/backfill.ts",
-    "record": "tsx scripts/record.ts",
     "keeper": "tsx keeper/src/run.ts",
     "keeper:config": "tsx keeper/src/printConfig.ts",
     "watchdog": "tsx watchdog/src/run.ts",
-    "research": "tsx scripts/research.ts"
+    "research": "tsx scripts/research.ts",
+    "trend:data": "tsx scripts/trendData.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",

@@ -1,6 +1,6 @@
 # Vault contracts
 
-L1 contracts for running the strategy tab's sleeves as two Derive vaults (PRIME: BTC/ETH, RWA: NVDA/ANT/US500/US100/XAUT/WTI). **Not audited and not deployed.** Real capital is gated on the go-live checks at the bottom.
+L1 contracts for running the two trend vaults on Derive: TREND_PERPS (BTC/ETH perps) and TREND_OPTIONS (BTC/ETH calls), both on manager 5. **Not audited and not deployed.** Real capital is gated on the go-live checks at the bottom.
 
 ## Why these contracts are small
 
@@ -27,7 +27,7 @@ Operator key ──OPERATOR_ROLE: renew keeper key with approved scopes───
 | Contract | Does | Guards |
 |---|---|---|
 | `CuratorController` | Owns the vault subaccounts; funds them; sets and revokes session keys; sweeps L1 funds | Keeper scopes limited to {5 perp, 6 option, 10 RFQ option, 19 vault mint/burn}. Only registered subaccounts, never an empty list (Derive reads empty as "all"). Keeper keys last ≤ 7 days, temporary keys ≤ 1 day. Admin, key-management and cross-owner transfer scopes are never granted. The guardian can revoke and pause instantly; only the governor unpauses. No upgradeability. |
-| `StrategyRegistry` | Per-vault params: subaccount, manager, sleeves bitmask, risk limits in bps, asset list, `paramsHash` of the keeper's full config | Bounds: risk ≤ 5% per trade, open risk ≤ 50%. Changes only via the timelock. The guardian can `halt`; only the governor can `resume`. The keeper calls `canTrade(vault, localHash)` each cycle. |
+| `StrategyRegistry` | Per-vault params: subaccount, manager, strategy (1 perps, 2 options), exposure limit and premium-per-roll limit in bps, asset list, `paramsHash` of the keeper's full config | Bounds: exposure ≤ 2× NAV; options premium ≤ 50% of NAV per roll, perps none. Changes only via the timelock. The guardian can `halt`; only the governor can `resume`. The keeper calls `canTrade(vault, localHash)` each cycle. |
 | `DecisionLog` | `postBatch(vault, day, root, uri)` for the keeper's daily decisions | Write-once per day; no future days. Leaves follow OZ `StandardMerkleTree` (`keccak256(bytes.concat(keccak256(record)))`). `verify()` lets anyone check a record against the root. |
 
 ## Session-key encoding
@@ -49,10 +49,10 @@ SAFE=0x… GUARDIAN=0x… OPERATOR=0x… REPORTER=0x… \
 
 Launch, all governor steps going through the timelock:
 
-1. Fund the controller with USDC, then call `fundNewAccount(usdc, deriveUsdc, amount, 5)` for PRIME and the same with manager 8 for RWA.
+1. Fund the controller with USDC, then call `fundNewAccount(usdc, deriveUsdc, amount, 5)` once for each vault.
 2. Read the new subaccount ids from the Derive API, check their owner is the controller, then call `setSubaccount(id, true)`.
 3. Create each vault with `authorizeTemporaryKey(key, expiry, [18], [id])` (VaultCuratorCreate), using immutable fees and a cooldown.
-4. Set the registry params, then call `authorizeKeeper(key, expiry, [5,6,10,19], [prime, rwa])`. Set the expiry relative to the end of the timelock delay.
+4. Set the registry params (`pnpm keeper:config` prints each vault's hash and limits). Then authorise one keeper key per vault with only the scopes its strategy needs: `authorizeKeeper(perpsKey, expiry, [5,19], [perps])` and `authorizeKeeper(optionsKey, expiry, [6,10,19], [options])`. Set the expiry relative to the end of the timelock delay.
 5. From then on the operator calls `renewKeeper` weekly. The watchdog holds the guardian key.
 
 ## Open items (verify on testnet before mainnet)
@@ -65,6 +65,6 @@ Launch, all governor steps going through the timelock:
 ## Go-live checks
 
 - Testnet end to end, including a watchdog revoke that takes effect.
-- At least 8 weeks of paper or live-journal results showing positive R after real fills. The backtest shows no edge for PRIME or RWA at a 1-pt spread.
+- A forward record from the keeper's dry run long enough to include at least one trend change per asset, with fills and funding close to what the backtest assumes. The backtest (research/experiments.md #7) beats spot over 2021–26 mainly by sitting out crashes. It still fell 69–72% at worst, and it trailed spot badly in 2024.
 - An external Solidity review of a frozen commit.
 - Then mainnet with a small, whitelist-only vault.

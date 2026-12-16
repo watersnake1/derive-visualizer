@@ -61,99 +61,62 @@ paid vs mark at the moment of each trade (order book vs RFQ), and the tape itsel
 
 ## Strategy (`#/strategy`)
 
-A systematic options research tab across 12 liquid assets. Nine signals per asset, each scored
-against that asset's own history where there is enough of it:
+The two vaults' strategy. Both hold BTC and ETH half and half and follow one daily trend signal per
+asset: **up** when the close is above the close 20 days earlier and above its 50-day average, **down**
+when it is below both, otherwise unchanged. While an asset trends up the vault is invested; while it
+trends down that half sits in USDC.
 
-| Signal | Meaning |
-|---|---|
-| VRP | implied 30d vol − HAR-forecast realised vol |
-| skew / wings | 25-delta risk reversal ÷ ATM vol, 25-delta butterfly (vs realised down/up vol and kurtosis) |
-| term | 7d − 30d ATM vol |
-| flow, vaults, funding | aggressor net vega (24h), Derive vaults' net vega, perp funding |
-| quote cost, trend | near-money ask IV − SVI model, 20-day return |
+- **TREND_PERPS:** 1.5× long in perps while the trend is up, rebalanced at each daily close.
+- **TREND_OPTIONS:** at-the-money calls on 2× the position, about 60 days out, bought when the trend
+  turns up, rolled at expiry, sold when it turns down.
 
-Six sleeves turn them into defined-risk trades on the live chain (strikes by delta, fills at the
-bid/ask, max loss, greeks, stress grid, sizing, exits): **sell vol** (iron condor), **buy convexity**
-(straddle or cheap-wing spread), **skew** (risk reversal), **calendar**, **relative value**
-(vega-neutral pair) and **execution** (every leg checked against Derive's SVI model and the book).
+The tab shows:
 
-Below the live trades:
+- **Signal:** each asset's trend after the last daily close, since when, and roughly where it would flip.
+- **Vault allocation:** what each vault would buy if $100k landed right now. It is the keeper's own cycle
+  (`src/domain/vaultCycle.ts`) run once on an empty book at live prices. It is a snapshot; nothing is
+  tracked over time.
+- **Backtest vs spot:** $10,000 in each vault and in spot since March 2021, the worst fall, the return
+  for each calendar year, and how often each vault beat spot in 90-day uptrends and downtrends.
 
-- **Backtest**: each sleeve replayed day by day on the reconstructed history with point-in-time signals,
-  priced off each day's smile with spread costs and Derive's fee schedule; results in R with a greek
-  P&L split, plus the execution sleeve's spread-cost sensitivity.
-- **Paper portfolio**: paper trade any proposal at its live fills; positions are marked to the live chain,
-  raise their sleeve's exit alerts, and roll up into portfolio greeks, a stress grid and risk-limit
-  warnings. Stored in the browser, with JSON export/import.
-- **Execution ticket + live journal**: the selected trade as exchange-ready orders (amounts and limits
-  rounded to each instrument's step and tick, post-only vs IOC, fee estimate, RFQ flags), checked against
-  Derive's margin simulator and the portfolio limits. The app never places orders: copy the ticket into
-  Derive, then record the actual fills into a live journal that is marked like the paper book.
-- **Vault allocation**: what the PRIME and RWA vaults would hold if $100k landed in each right now. It is
-  the keeper's own cycle (`src/domain/vaultCycle.ts`) run once on an empty book with the live data,
-  showing positions, orders (RFQ when larger than the book), max loss, Derive's standard margin, the USDC
-  left over, risk per asset, and why any triggered trade was skipped. It is a snapshot: nothing is tracked
-  over time.
+The backtest (`src/domain/trend.ts`) replays Deribit's daily history (`public/data/trend`, refreshed with
+`pnpm trend:data`): perpetual closes and actual funding since 2020, and DVOL since March 2021 to price
+the calls. It is a backtest, not live results. The research behind the choice is in
+[research/experiments.md](research/experiments.md) #7.
 
 This is a research tool, not investment advice.
 
-## Strategy research data (`public/data/history`)
-
-The strategy tab reads per-asset history files built from Derive's public API:
-
-- daily index closes (up to ~3 years) and perp funding,
-- a daily 7d/30d vol-surface summary (ATM vol, 25-delta risk reversal and butterfly) reconstructed
-  from the option tape — every trade carries Derive's mark price at that moment, which is inverted to
-  implied vol and fitted per expiry,
-- daily taker flow (premium bought/sold, put/call, net vega),
-- an exact daily point from Derive's live SVI fits whenever the recorder runs.
-
-```bash
-pnpm backfill --days 180            # rebuild everything (a few minutes)
-pnpm record                         # refresh the last 3 days + today's SVI point
-pnpm backfill --assets BTC --days 30
-```
-
-`.github/workflows/record-history.yml` runs the recorder from the Actions tab and commits the result;
-add a `schedule` trigger there to record daily.
-
 ## Strategy research (`pnpm research`)
 
-`src/domain/research.ts` scores settings on non-overlapping 30-day blocks of the backtest, at 1 and 2 vol
-points of spread. The accepted settings live in `research/accepted.json`. `scripts/strategy.regression.test.ts`
-runs with `pnpm test` and fails if the settings in code (`THRESHOLDS`, `EXITS`, each vault's setups) do worse
-than the accepted ones: a lower average, more blocks worse than better, or a deeper worst block.
+`pnpm research` prints both vaults against spot and checks the current settings against the accepted
+ones in `research/accepted.json`, on the data they were accepted on. `scripts/strategy.regression.test.ts`
+runs the same check with `pnpm test`. For each vault, a change fails if:
+- it ends more than 1% lower,
+- its worst fall is more than 2 points deeper, or
+- it beats spot in uptrends or downtrends less often, by more than 3 points.
 
 ```bash
-pnpm research                         # per-vault, per-block returns; current vs accepted
-pnpm research --sweep [--weights-only]   # purged, blocked cross-validation over parameter grids
+pnpm trend:data                       # refresh the Deribit history
+pnpm research                         # summary and regression check
 pnpm research --accept "why"          # adopt the current settings as the baseline
 ```
 
-Every run is appended to `research/trials.jsonl`, so the number of variants tried stays on record.
-Hypotheses, tests and results are written up in [research/experiments.md](research/experiments.md), with
-the experiment scripts in `scripts/experiments/`.
+Every run is appended to `research/trials.jsonl`. Hypotheses, tests and results are written up in
+[research/experiments.md](research/experiments.md). The experiment script for the trend strategies is
+`scripts/experiments/trend.ts`.
 
 ## Vault contracts (`contracts/`)
 
-A Foundry project with the L1 contracts for running the strategy as two Derive vaults (PRIME and RWA).
-`CuratorController` owns the vault subaccounts and gives the keeper a session key that can only trade
-and mint/burn shares. `StrategyRegistry` publishes the keeper's parameters behind a 48h timelock.
-`DecisionLog` commits the keeper's daily decisions as Merkle roots. These contracts are not audited and
-not deployed; see [contracts/README.md](contracts/README.md).
+A Foundry project with the L1 contracts for running the two vaults on Derive. `CuratorController` owns
+the vault subaccounts and gives the keeper a session key that can only trade and mint/burn shares.
+`StrategyRegistry` publishes each vault's strategy, its exposure and premium limits, and the hash of the
+keeper's config, behind a 48h timelock. `DecisionLog` commits the keeper's daily decisions as Merkle
+roots. These contracts are not audited and not deployed; see [contracts/README.md](contracts/README.md).
 
-Both vaults run in **directional mode** (`src/domain/directional.ts`). Each asset holds a bull or bear book
-for its trend regime:
-- **Bull:** a call spread paying 5–10× on a rally of up to about 1σ, plus a small put-spread hedge.
-- **Bear:** a put spread paying 5–10× on a fall of about 1.5σ, plus a small call-spread kicker.
-
-The books spend 5% of NAV a month on premium. The market-neutral setups now only time entries, and their
-results and limits are in [research/experiments.md](research/experiments.md).
-
-`keeper/` runs the same logic for both vaults against live data as a dry run. It keeps a paper book
-and a daily decision journal and sends no orders (`pnpm keeper`); see [keeper/README.md](keeper/README.md).
-`watchdog/` independently checks each vault subaccount (allowlist, fill quality, expiries, 24h drawdown)
-and, when armed with the guardian key, revokes the keeper key and halts the vault; see
+`keeper/` runs both vaults against live data as a dry run. It keeps a paper book and a daily decision
+journal and sends no orders (`pnpm keeper`); see [keeper/README.md](keeper/README.md). `watchdog/`
+independently checks each vault subaccount (allowed instruments, exposure, fill quality, expiries, 24h
+drawdown) and, when armed with the guardian key, revokes the keeper key and halts the vault; see
 [watchdog/README.md](watchdog/README.md). The web build never imports `contracts/`, `keeper/` or `watchdog/`.
 
 ## Run
@@ -161,7 +124,7 @@ and, when armed with the guardian key, revokes the keeper key and halts the vaul
 ```bash
 pnpm install
 pnpm dev        # http://localhost:5173
-pnpm test       # unit tests (chain assembly, gridding, schema parsing)
+pnpm test       # unit tests, including the strategy regression test
 pnpm build
 pnpm preview    # serve the production build, with the same /api/derive proxy
 ```
@@ -173,7 +136,8 @@ Import the GitHub repo in Vercel and keep the detected Vite defaults. `vercel.js
 
 ## Data sources
 
-Everything comes from Derive's public REST API (`https://api.derive.xyz/v3/public/<method>`, no auth).
+Everything live comes from Derive's public REST API (`https://api.derive.xyz/v3/public/<method>`, no auth).
+The strategy backtest's history comes from Deribit's public API (`scripts/trendData.ts`), which reaches back further.
 
 | Data | Method | Notes |
 |---|---|---|
@@ -181,6 +145,8 @@ Everything comes from Derive's public REST API (`https://api.derive.xyz/v3/publi
 | Greeks, IV, mark, forward | `get_tickers` | `expiry_date` (YYYYMMDD) is required for options, so one call per expiry. Compact keys: `option_pricing.{d,g,v,t,r,i,bi,ai,f,m,df}`. |
 | Spot price | `get_currency` | Header stat and strike-window centre. |
 | Asset list | `get_all_currencies` | Currencies whose `option` field is non-null. |
+| Daily closes (strategy) | `get_index_chart_data` | 150 days of daily index candles for the trend signal; today's partial candle is ignored. |
+| Perp quotes (strategy) | `get_ticker`, `get_instrument` | `BTC-PERP` / `ETH-PERP`: mark, best bid/ask, hourly funding (`f`), amount step. |
 
 Greeks are Derive's own (Black-76 on the forward, per 1-coin contract): vega in USD per vol point,
 theta in USD per day. Derive rounds greeks to 5 decimals, so on very low-priced assets (e.g. PUMP)
