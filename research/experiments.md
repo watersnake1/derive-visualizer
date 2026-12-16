@@ -130,3 +130,127 @@ backtest keeps the `flipExit` and window options, off by default, for later test
 lose mostly to premium bleed: options expiring worthless when the move doesn't arrive inside a 35-day
 window. The levers that address that are the budget, the tenor or a ladder of books, and keeping some
 participation outside options (trade-offs 1, 2 and 4).
+
+## Scoring for #4–#6
+
+Same two tests as #3, via `scripts/experiments/directionalHarness.ts`:
+- **Real history:** the regression rule against the starting settings, for both vaults at 1 and 2 vol pts.
+- **Simulation:** 100 PRIME paths per scenario (rally to $98k/$2,000; +50%; flat; −30%; V), the same
+  paths for every variant.
+
+**Decision rule** (set before the runs): adopt a variant only if it passes on history everywhere *and*
+its median change against the current settings is not negative in any scenario. A variant that buys
+one scenario at the cost of another is a trade-off, a product choice, not an improvement.
+
+## 4. The premium budget (2026-12-16) — rejected
+
+**Hypothesis.** A flat budget is leverage: every book's P&L scales with it, so the mean and the worst
+block scale together and no level should be an improvement. Tilting the budget by the vol signal
+(spend more when options are cheap, skip when rich) changes which books get the money, and might.
+
+**Test** (`scripts/experiments/budget.ts`). Flat budgets of 2.5–15% a month. Cheap-vol sizing (VRP z ≤
+−1) at 1.5× and 2×. When options stay rich: skip the month (at z ≥ 0.5, 1, 1.5), wait until fair, or
+wait 14 days then half size.
+
+| Variant | History PRIME @1/@2 | Rally | +50% | Flat | −30% | V |
+|---|---|---|---|---|---|---|
+| **current (5%, rich → wait 7d, half)** | **+3.1% / +2.3%** | **+1.7%** | **−5.4%** | **−14.5%** | **−9.2%** | **+12.3%** |
+| 2.5% a month | FAIL +1.5% | +0.9% | −2.7% | −7.2% | −4.6% | +6.2% |
+| 10% a month | FAIL +6.1% (worst −10%) | +3.4% | −10.8% | −29.0% | −18.4% | +24.6% |
+| 15% a month | FAIL +9.2% (worst −15%) | +5.1% | −16.2% | −43.5% | −27.6% | +36.9% |
+| cheap ×2 | PASS +3.1% | +1.9% | −5.7% | −14.7% | −9.3% | +13.3% |
+| rich: skip the month | PASS +3.2% | +1.6% (Δ −1.4) | −5.3% (Δ −1.4) | −12.5% | −5.8% | +12.7% |
+| rich: wait until fair | PASS +3.2% | +0.2% (Δ −1.7) | −7.5% (Δ −3.3) | −15.3% | −7.6% | +12.9% |
+
+(Medians over 6 months, % of NAV; Δ = median change on the same paths where it is negative.)
+
+**Result.**
+- **Flat budgets scale exactly**, as expected. Even 15% a month leaves the +50% scenario at a median
+  −16%: more budget amplifies the books, it doesn't fix them.
+- **No vol tilt is better in every scenario.** Each wins some and loses others by 1–3 points, and the
+  nearby thresholds disagree with each other (skip at z ≥ 0.5 vs 1 vs 1.5). That pattern is noise.
+- A first run showed "skip the month" ahead everywhere. That came from a backtest artefact: a skipped
+  month was booked as a zero-size position that blocked entries for 35 days rather than 28. Fixed
+  before the run above.
+
+**Conclusion.** Rejected; the budget stays a risk-appetite choice (5% a month, as chosen).
+`cheapZ`/`cheapSize` stay as research-only parameters, off by default.
+
+## 5. A ladder of longer-dated books (2026-12-16) — rejected (a trade-off)
+
+**Hypothesis.** Most losses are premium bleed. A 35-day book needs the move inside its window: a +50%
+half-year drift is ~8% a month against a 35-day σ√T of ~15%. Longer books let a trend show up (drift
+grows with T, noise with √T); staggered entries spread the timing. Each entry spends budget ×
+cooldown ÷ 28 days, so the monthly budget is unchanged.
+
+**Test** (`scripts/experiments/ladder.ts`; new research-only parameters `maxBooks`, `bullTenorDays`).
+
+| Variant | History PRIME @1 | Rally | +50% | Flat | −30% | V | Premium (6 mo) |
+|---|---|---|---|---|---|---|---|
+| **current (35d, monthly)** | **+3.1%** | **+1.7%** | **−5.4%** | **−14.5%** | **−9.2%** | **+12.3%** | 21–24% |
+| same spend, 2 books (control) | PASS +6.7% | +3.2% | −8.1% | −16.6% | −9.1% | +16.5% | 27.5% |
+| 35d, every 14d | PASS +5.2% | +1.1% | −6.3% | −15.9% | −10.9% | +15.3% | 28% |
+| 70d ladder, every 14d | PASS +7.0% (RWA@2 FAIL) | +9.5% | −4.4% | −22.0% | −15.0% | +19.6% | 28% |
+| 105d ladder, monthly | PASS +5.9% (RWA@2 FAIL) | +10.1% | −4.4% | −24.7% | −19.0% | +22.3% | 27.5% |
+| 105d ladder, every 14d | PASS +5.2% (RWA@2 FAIL) | +12.9% | −4.8% | −23.5% | −16.4% | +22.8% | 28% |
+| 105d ladder at 4% a month | PASS +4.7% (RWA@2 FAIL) | +8.1% | −3.5% | −19.8% | −15.2% | +17.8% | 22% |
+| bull 105d ladder, bear 35d | PASS everywhere, +6.0% | +8.0% | −4.8% | −20.7% | −12.8% | +16.0% | 27.5% |
+
+**Result.**
+- **Longer books are a trade, not a fix.** In rallies and the V they win by 5–12 points; in flat markets
+  they lose 5–12 points more, and in the −30% scenario 2–6 points more. A bear book at 105 days needs
+  a ~40% fall for full payoff (its target is in σ√T), which a −30% half-year rarely delivers.
+- **Most of the history gain is spend, not structure.** The current rule spends ~4% a month, not 5%,
+  because a 35-day book blocks the next monthly entry. The same-spend control (two 35-day books) gets
+  +6.7% on history, as much as any ladder, and is noise in simulation.
+- **Pricing caveat:** the backtest surface is flat in term beyond 30 days. On 2026-12-16 the live BTC
+  term structure was inverted (44d 70%, 100d 65%). Strikes are chosen in σ√T of each expiry's own vol,
+  so this mostly washes out.
+
+**Conclusion.** Rejected by the decision rule. If the vault should lean towards rallies, "bull 105d
+ladder, bear 35d" is the cleanest version. It passes on history everywhere, and in simulation takes the rally
+from +1.7% to +8.0% and the V from +12.3% to +16.0%. It costs ~6 points in flat markets and ~4 in
+the −30% case. That is a product choice.
+
+## 6. Hold spot alongside the books (2026-12-16) — rejected (a trade-off)
+
+**Hypothesis.** The books participate little in a steady rally; a linear position would. Held
+unconditionally it breaks the downside goal, so the useful versions follow the books' own regime.
+The vault would hold perps (every vault asset has one on Derive, 0.03% taker fee).
+
+**Test** (`scripts/experiments/spot.ts`). A perp position of 25% or 50% of NAV, split across the
+vault's assets: always long; long in a bull regime and flat in a bear one; or long/short. Costs are
+0.05% per trade, and funding of 10% a year paid on longs and received on shorts (the crypto perps
+averaged about that over 180 days).
+
+| Variant | History PRIME @1 / RWA @1 | Rally | +50% | Flat | −30% | V |
+|---|---|---|---|---|---|---|
+| **books only** | **+3.1% / −0.3%** | **+1.7%** | **−5.4%** | **−14.5%** | **−9.2%** | **+12.3%** |
+| hold 25% | FAIL +2.0% / FAIL | +17.5% | +4.9% | −14.5% | −17.8% | +22.7% |
+| hold 50% | FAIL +1.0% / FAIL | +33.4% | +15.1% | −13.8% | −26.5% | +33.2% |
+| trend 25% long/flat | PASS +4.1% / FAIL −0.3% | +11.1% | −1.5% | −15.0% | −13.0% | +24.5% |
+| trend 50% long/flat | PASS +5.2% / FAIL −0.4% | +21.1% | +3.6% | −17.1% | −16.9% | +37.3% |
+| trend 25% long/short | PASS +6.2% / FAIL +0.1% | +5.8% | −6.5% | −17.2% | −8.3% | +27.3% |
+| trend 50% long/short | PASS +9.3% / FAIL +0.5% | +8.8% | −7.5% | −21.1% | −7.5% | +44.1% |
+
+**Result.**
+- **Holding spot does what spot does.** It wins big in up-scenarios and loses roughly its weight times
+  the fall in the −30% case. It also fails the regression rule, because history fell.
+- **Trend-following perps are the closest to a fix, but they whipsaw.** Long/flat adds 5–28 points in
+  the up-scenarios but costs 4–8 points at −30%. Long/short helps in the V and on history, but it loses
+  3–7 points in flat markets, and in the +50% scenario too: a 50% vol path flips the regime often.
+- RWA fails narrowly in every trend version: the worst block is 0.03–0.10 points lower. Long/short
+  raises RWA's mean (−0.3% → +0.1% / +0.5%).
+
+**Conclusion.** Rejected by the decision rule. Every version adds a linear directional bet, which shows up
+as gains in some scenarios and losses in others. None reaches the stated goal (well up at +50%, about
+breakeven when BTC falls >10%) in both cases: the best +50% result that keeps −30% no worse than now
+is −6.5%/−8.3% (trend 25% long/short).
+
+## What #3–#6 add up to
+
+No change to the directional books' timing, budget, tenor or a spot overlay beats the current settings
+across scenarios. Each lever moves return between scenarios: towards rallies (ladders, long/flat
+perps, more budget), towards V-shapes (long/short), or towards nothing happening (a smaller budget).
+At 50% vol over six months, a +50% path and a flat path look alike for most of the window, so any rule
+that pays more in one pays for it in the other. The remaining choice is which scenario to favour.

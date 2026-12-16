@@ -58,27 +58,34 @@ export function runDirectional(asset: string, days: Day[], share: number, costPt
   let regime: Regime | undefined
   let lastEntry = -Infinity
   let richSince: number | undefined
-  let pos: { legs: Leg[]; expiryT: number; cost: number; maxValue: number; spend: number; entry: Day; book: Regime; multiple: number } | undefined
+  type Pos = { legs: Leg[]; expiryT: number; cost: number; maxValue: number; spend: number; entry: Day; book: Regime; multiple: number }
+  let open: Pos[] = []
   const fees = (legs: Leg[], day: Day, px: (l: Leg) => number) => legs.reduce((a, l) => a + l.qty * feePerContract(day.spot, px(l)), 0)
+  // Spend per entry keeps the monthly budget: a 14-day cooldown buys half a month's budget each time.
+  const perEntry = (p.budgetPct / 100) * share * (p.cooldownDays / 28)
 
   for (let i = 0; i < days.length; i++) {
     const day = days[i]!
     const trend = day.closes && day.ci !== undefined ? trendState(day.closes.slice(Math.max(0, day.ci - Math.max(p.fastDays, p.slowDays)), day.ci + 1), p) : day.trend
     regime = regimeFor(trend, regime)
-    if (pos) {
+    let rebuy = false
+    let closedToday = false
+    open = open.filter((pos) => {
       const flipped = p.flipExit > 0 && regime !== undefined && regime !== pos.book
       const expired = day.t >= pos.expiryT
-      const exitPx = (l: Leg) => price(day, l, pos!.expiryT, l.side === 'buy' ? 'sell' : 'buy', expired ? 0 : costPts)
+      const exitPx = (l: Leg) => price(day, l, pos.expiryT, l.side === 'buy' ? 'sell' : 'buy', expired ? 0 : costPts)
       const value = pos.legs.reduce((a, l) => a + (l.side === 'buy' ? 1 : -1) * l.qty * exitPx(l), 0) - (expired ? 0 : fees(pos.legs, day, exitPx))
       const tp = value >= p.takeProfitShare * pos.maxValue
-      if (expired || tp || flipped || i === days.length - 1) {
-        const valueX = value / pos.cost
-        trades.push({ asset, book: pos.book, entry: pos.entry.d, exit: day.d, spendPct: pos.spend * 100, multiple: pos.multiple, valueX, navPct: pos.spend * (valueX - 1) * 100, reason: expired ? 'expiry' : tp ? `take profit (${p.takeProfitShare * 100}% of max)` : flipped ? 'regime flip' : 'end of data' })
-        pos = undefined
-        if (flipped && !expired && !tp && p.flipExit === 1) lastEntry = -Infinity // buy the new direction now
-        else continue
-      } else continue
-    }
+      if (!(expired || tp || flipped || i === days.length - 1)) return true
+      const valueX = value / pos.cost
+      trades.push({ asset, book: pos.book, entry: pos.entry.d, exit: day.d, spendPct: pos.spend * 100, multiple: pos.multiple, valueX, navPct: pos.spend * (valueX - 1) * 100, reason: expired ? 'expiry' : tp ? `take profit (${p.takeProfitShare * 100}% of max)` : flipped ? 'regime flip' : 'end of data' })
+      closedToday = true
+      if (flipped && !expired && !tp && p.flipExit === 1) rebuy = true
+      return false
+    })
+    if (rebuy) lastEntry = -Infinity // buy the new direction now
+    else if (closedToday && p.maxBooks <= 1) continue
+    if (open.length >= p.maxBooks) continue
     if (!regime || day.t - lastEntry < p.cooldownDays * DAY_MS || i === days.length - 1) continue
     // Timing from the vol signals: wait while options are rich, then buy smaller.
     let size = 1
@@ -88,7 +95,13 @@ export function runDirectional(asset: string, days: Day[], share: number, costPt
       size = p.richSize
     }
     richSince = undefined
-    const years = p.tenorDays / 365
+    if (day.vrpZ !== undefined && day.vrpZ <= p.cheapZ) size = p.cheapSize
+    if (size <= 0) {
+      lastEntry = day.t // skipped this cycle: the next try is a cooldown away
+      continue
+    }
+    const tenor = regime === 'bull' && p.bullTenorDays > 0 ? p.bullTenorDays : p.tenorDays
+    const years = tenor / 365
     const atm = atmAt(day.surface, years)
     if (!atm) continue
     const u = atm * Math.sqrt(years)
@@ -104,11 +117,11 @@ export function runDirectional(asset: string, days: Day[], share: number, costPt
       { type: st, strike: side.long, side: 'buy', qty: ratio },
       { type: st, strike: side.short, side: 'sell', qty: ratio },
     ]
-    const expiryT = day.t + p.tenorDays * DAY_MS
+    const expiryT = day.t + tenor * DAY_MS
     const entryPx = (l: Leg) => price(day, l, expiryT, l.side, costPts)
     const cost = legs.reduce((a, l) => a + (l.side === 'buy' ? 1 : -1) * l.qty * entryPx(l), 0) + fees(legs, day, entryPx)
     if (!(cost > 0)) continue
-    pos = { legs, expiryT, cost, maxValue: Math.max(core.width, ratio * side.width), spend: (p.budgetPct / 100) * share * size, entry: day, book: regime, multiple: (core as SpreadPick).multiple }
+    open.push({ legs, expiryT, cost, maxValue: Math.max(core.width, ratio * side.width), spend: perEntry * size, entry: day, book: regime, multiple: (core as SpreadPick).multiple })
     lastEntry = day.t
   }
   return trades

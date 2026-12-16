@@ -23,6 +23,8 @@ export const DIRECTIONAL = {
   /** Share of an asset's budget in the core spread; the rest buys the hedge or kicker. */
   coreShare: 0.8,
   tenorDays: 35,
+  /** Research only (experiments.md #5, rejected; the live cycle uses tenorDays): bull books' tenor, 0 = tenorDays. */
+  bullTenorDays: 0,
   minTenorDays: 21,
   maxTenorDays: 50,
   /** Core spread payoff multiple (width ÷ cost at the touch). */
@@ -41,10 +43,18 @@ export const DIRECTIONAL = {
   takeProfitShare: 0.8,
   /** One entry per asset per this many days: keeps spend within the monthly budget. */
   cooldownDays: 28,
+  /**
+   * Research only (experiments.md #5, rejected; the live cycle holds one book per asset): open books per
+   * asset at once. Above 1 it is a ladder, and each entry spends budget × cooldown ÷ 28 days.
+   */
+  maxBooks: 1,
   /** Entry timing from the vol signals: if VRP z ≥ richZ, wait up to maxWaitDays, then enter at richSize. */
   richZ: 1,
   maxWaitDays: 7,
   richSize: 0.5,
+  /** Research only (experiments.md #4, rejected): when VRP z ≤ cheapZ, enter at cheapSize (1 = off). */
+  cheapZ: -1,
+  cheapSize: 1,
   /** Regime: 20-day return and price vs its 50-day average must agree to switch. */
   fastDays: 20,
   slowDays: 50,
@@ -256,6 +266,6 @@ export function timingCheck(s: AssetSignals, p: DirectionalParams = DIRECTIONAL)
   return {
     label: 'options not rich',
     ok: z === undefined || z < p.richZ,
-    detail: `VRP z ${z === undefined ? '–' : z.toFixed(2)} (< ${p.richZ}); when rich, wait up to ${p.maxWaitDays} days, then buy at ${p.richSize * 100}% size`,
+    detail: `VRP z ${z === undefined ? '–' : z.toFixed(2)} (< ${p.richZ}); when rich, wait up to ${p.maxWaitDays} days, then ${p.richSize > 0 ? `buy at ${p.richSize * 100}% size` : 'skip this cycle'}`,
   }
 }

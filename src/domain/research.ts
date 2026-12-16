@@ -87,7 +87,8 @@ export function directionalTrades(vault: Pick<VaultSpec, 'assets'>, days: Map<st
 export function scoreVault(vault: VaultSpec, days: Map<string, Day[]>, cfg: StrategyConfig, costPts: number): VaultScore {
   const blocks = blocksFor(vault.assets.flatMap((a) => days.get(a) ?? []).length ? vault.assets.map((a) => days.get(a) ?? []) : [])
   if ((cfg.modes?.[vault.name] ?? 'neutral') === 'directional') {
-    const trades = directionalTrades(vault, days, cfg.directional ?? DIRECTIONAL, costPts)
+    // Configs accepted before a parameter existed get its default (the behaviour they were accepted with).
+    const trades = directionalTrades(vault, days, { ...DIRECTIONAL, ...cfg.directional }, costPts)
     const bySleeve: Record<string, number[]> = {}
     for (const book of ['bull', 'bear'] as const) {
       bySleeve[book] = blocks.map((b) => trades.filter((t) => t.book === book && Date.parse(t.entry) >= b.start && Date.parse(t.entry) < b.end).reduce((a, t) => a + t.navPct, 0))
