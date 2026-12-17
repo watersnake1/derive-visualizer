@@ -24,7 +24,7 @@ export interface Portfolio {
   subaccountId: number
   /** Mark-to-market value of everything in the subaccount, USD. */
   valueUsd: number
-  /** Balance of the deposit asset (what withdrawals are paid from). */
+  /** Balance of the deposit asset at its mark, USD (what withdrawals are paid from). */
   cash: number
   /** Initial-margin surplus, USD: how much collateral could leave before new risk is blocked. */
   marginHeadroomUsd: number

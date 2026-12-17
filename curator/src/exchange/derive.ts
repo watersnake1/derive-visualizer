@@ -93,7 +93,7 @@ export class DeriveExchange implements Exchange {
   async portfolio(vaultId: number, depositAsset: string): Promise<Portfolio> {
     await this.ensureLogin()
     const s = await this.client.subaccounts.get(vaultId)
-    const cash = s.collaterals.filter((c) => c.asset_name.toUpperCase() === depositAsset.toUpperCase() || c.currency.toUpperCase() === depositAsset.toUpperCase()).reduce((a, c) => a + num(c.amount), 0)
+    const cash = s.collaterals.filter((c) => c.asset_name.toUpperCase() === depositAsset.toUpperCase() || c.currency.toUpperCase() === depositAsset.toUpperCase()).reduce((a, c) => a + num(c.mark_value), 0)
     const positions: Position[] = s.positions.map((p) => ({ instrument: p.instrument_name, amount: num(p.amount), mark: num(p.mark_price) }))
     return { subaccountId: vaultId, valueUsd: num(s.subaccount_value), cash, marginHeadroomUsd: num(s.initial_margin), positions }
   }

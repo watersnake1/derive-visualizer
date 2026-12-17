@@ -1,0 +1,13 @@
+{
+  "strategy": "BEAR_OPTIONS",
+  "network": "testnet",
+  "depositAsset": "USDC",
+  "seedAmount": 10000,
+  "initialSharePriceUsd": 1,
+  "managementFeeBps": 100,
+  "performanceFeeBps": 1000,
+  "maxSlippageBps": 50,
+  "cooldownSec": 86400,
+  "whitelistOnly": false,
+  "mtmCapUsd": null
+}

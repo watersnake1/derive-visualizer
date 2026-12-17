@@ -19,7 +19,7 @@ export interface PlannedOrder extends OrderRequest {
   target: number
 }
 
-const towardZero = (x: number, step: number) => (step > 0 ? Math.trunc(Number((x / step).toFixed(6))) * step : x)
+const towardZero = (x: number, step: number) => (step > 0 ? Number((Math.trunc(Number((x / step).toFixed(6))) * step).toFixed(12)) : x)
 const roundTick = (x: number, tick: number, side: 'buy' | 'sell') => (tick > 0 ? (side === 'buy' ? Math.floor(x / tick) * tick : Math.ceil(x / tick) * tick) : x)
 
 /** Mark and the price cap for an order, from the loaded markets. Undefined when there is no quote. */
