@@ -136,7 +136,7 @@ export class DeriveExchange implements Exchange {
       direction: o.side,
       amount: dec(o.amount),
       limitPrice: dec(o.limitPrice, 8),
-      maxFee: dec(o.maxFee, 8),
+      ...(o.maxFee !== undefined ? { maxFee: dec(o.maxFee, 8) } : {}),
       orderType: 'limit',
       timeInForce: 'ioc',
       reduceOnly: o.reduceOnly,
