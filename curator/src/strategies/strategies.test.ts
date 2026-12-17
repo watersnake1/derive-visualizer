@@ -1,54 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { black76 } from '../../../src/domain/black76'
 import { backtestPerpsStraddle } from '../../../src/domain/overlay'
 import { backtestStart, OPTIONS, optionQty, parseSeries, seriesUntil, WEIGHTS } from '../../../src/domain/trend'
-import type { OptionPoint } from '../../../src/domain/types'
 import type { TrendMarket } from '../../../src/domain/vaultCycle'
+import { chainFor, DAY, falling, market, rising, T0 } from '../testkit'
 import { STRATEGIES } from './index'
 import { emptyMemory, type StrategyContext, type StrategyMemory } from './types'
-
-const DAY = 86_400_000
-const T0 = Date.UTC(2026, 0, 1)
-
-/** Daily closes ending yesterday (relative to nowMs), from a price path. */
-function closesFrom(path: number[], nowMs: number) {
-  const today = Date.UTC(new Date(nowMs).getUTCFullYear(), new Date(nowMs).getUTCMonth(), new Date(nowMs).getUTCDate())
-  return path.map((c, k) => ({ t: today - (path.length - k) * DAY, c }))
-}
-
-const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10).replaceAll('-', '')
-
-/** A Black-76 chain at a flat vol: strikes every 1% around the index, expiries at the given days. */
-function chainFor(asset: string, index: number, nowMs: number, days: number[], vol = 0.6): OptionPoint[] {
-  const out: OptionPoint[] = []
-  for (const d of days) {
-    const expiry = Math.floor((nowMs + d * DAY) / 1000)
-    for (let k = -5; k <= 5; k++) {
-      const strike = Math.round(index * (1 + k / 100))
-      for (const type of ['C', 'P'] as const) {
-        const mark = black76(type, index, strike, d / 365, vol, 1)
-        out.push({ name: `${asset}-${ymd(nowMs + d * DAY)}-${strike}-${type}`, strike, expiry, tYears: d / 365, dte: d, type, delta: 0, gamma: 0, vega: 0, theta: 0, rho: 0, markIv: vol, bidIv: vol, askIv: vol, forward: index, df: 1, mark, bid: mark * 0.99, ask: mark * 1.01, bidSize: 10, askSize: 10, index } as OptionPoint)
-      }
-    }
-  }
-  return out
-}
-
-function market(asset: string, path: number[], nowMs: number, optionDays: number[] = []): TrendMarket {
-  const index = path.at(-1)!
-  return {
-    asset,
-    closes: closesFrom(path, nowMs),
-    index,
-    perp: { name: `${asset}-PERP`, mark: index, bid: index * 0.9999, ask: index * 1.0001, fundingHourly: 0, step: 0.001, min: 0.001 },
-    chain: optionDays.length ? chainFor(asset, index, nowMs, optionDays) : undefined,
-  }
-}
-
-const rising = (n: number, start: number) => Array.from({ length: n }, (_, i) => start * 1.01 ** i)
-const falling = (n: number, start: number) => Array.from({ length: n }, (_, i) => start * 0.99 ** i)
 
 function ctx(paths: Record<string, number[]>, over: Partial<StrategyContext> = {}, optionDays: number[] = []): StrategyContext {
   const nowMs = over.nowMs ?? T0 + 10 * 60_000

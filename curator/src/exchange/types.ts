@@ -56,8 +56,8 @@ export interface OrderRequest {
   side: 'buy' | 'sell'
   amount: number
   limitPrice: number
-  /** Highest fee per contract the signature allows. */
-  maxFee: number
+  /** Highest fee per contract the signature allows; omitted, the SDK sets a bound that covers the taker fee. */
+  maxFee?: number
   reduceOnly: boolean
   label: string
 }
