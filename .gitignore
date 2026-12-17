@@ -17,6 +17,7 @@ contracts/dependencies
 # keeper/watchdog runtime state (books, journals)
 keeper/data
 watchdog/data
+curator/data
 
 # blog posts: drafts stay local, never committed
 docs/blog/

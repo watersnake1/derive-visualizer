@@ -1,0 +1,17 @@
+{
+  "name": "curator",
+  "private": true,
+  "license": "UNLICENSED",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Runs the trend strategies as Derive-native vaults through the Derive TypeScript SDK: trading, deposits and withdrawals, and vault creation.",
+  "dependencies": {
+    "@derivexyz/derive-ts": "3.0.38",
+    "ethers": "^6.17.0",
+    "ws": "^8.23.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
+}
