@@ -174,7 +174,7 @@ export class PaperExchange implements Exchange {
       const fee = PERP_TAKER_RATE * o.amount * px
       const cur = this.book.perps[o.instrument] ?? { size: 0, mark: q.mark }
       this.book.cash -= o.amount * Math.abs(px - q.mark) + fee
-      const size = cur.size + signed
+      const size = Number((cur.size + signed).toFixed(12))
       if (Math.abs(size) < 1e-12) delete this.book.perps[o.instrument]
       else this.book.perps[o.instrument] = { size, mark: q.mark }
       return { instrument: o.instrument, side: o.side, requested: o.amount, filled: o.amount, avgPrice: px, fee, status: 'filled' }
@@ -188,7 +188,7 @@ export class PaperExchange implements Exchange {
     if (amount <= 0) return none('rejected: long options only')
     const fee = orderFee(m!.index, px, amount)
     this.book.cash += (o.side === 'buy' ? -1 : 1) * amount * px - fee
-    const next = held + (o.side === 'buy' ? amount : -amount)
+    const next = Number((held + (o.side === 'buy' ? amount : -amount)).toFixed(12))
     if (next <= 1e-12) delete this.book.options[o.instrument]
     else this.book.options[o.instrument] = next
     return { instrument: o.instrument, side: o.side, requested: o.amount, filled: amount, avgPrice: px, fee, status: amount < o.amount ? 'partial' : 'filled' }
