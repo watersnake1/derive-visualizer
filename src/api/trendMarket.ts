@@ -29,6 +29,8 @@ export interface MarketRequest {
   options?: boolean
   /** Option expiries (unix seconds) to load in addition to the buying window: the options held. */
   heldExpiries?: number[]
+  /** Buying windows in days to expiry; default the options vaults' window (OPTIONS.minTenorDays–maxTenorDays). */
+  windows?: { minDays: number; maxDays: number }[]
 }
 
 export async function loadTrendMarket(asset: string, nowMs: number, call: Caller, req: MarketRequest): Promise<TrendMarket> {
@@ -51,9 +53,10 @@ export async function loadTrendMarket(asset: string, nowMs: number, call: Caller
       pages = res.pagination.num_pages
     }
     const held = new Set((req.heldExpiries ?? []).map(expiryKey))
+    const windows = req.windows ?? [{ minDays: OPTIONS.minTenorDays, maxDays: OPTIONS.maxTenorDays }]
     const wanted = [...new Set(instruments.map((i) => i.option_details!.expiry))].filter((e) => {
       const days = (e - nowSec) / DAY_SEC
-      return (days >= OPTIONS.minTenorDays && days <= OPTIONS.maxTenorDays) || held.has(expiryKey(e))
+      return windows.some((w) => days >= w.minDays && days <= w.maxDays) || held.has(expiryKey(e))
     })
     const tickers: Record<string, Ticker> = {}
     for (const e of wanted) Object.assign(tickers, (await call('get_tickers', { currency: asset, instrument_type: 'option', expiry_date: expiryKey(e) }, tickersSchema)).tickers)
