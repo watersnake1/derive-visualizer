@@ -70,6 +70,23 @@ A withdrawal still queued after 7 days raises a warning in the journal; Derive r
 
 Positions and NAV always come from Derive. `curator/data/<network>-<vault>/memory.json` holds only the strategy's own memory: the trend state, the last targets and share count, and open straddles. Each cycle's decisions, orders, mints and burns go to `journal/<day>.jsonl`.
 
+## Running on a plain subaccount (testing)
+
+For testing a strategy with real orders before creating a vault, or with less than a vault's $10k seed, run it on an ordinary subaccount of your account. No vault, shares or deposit and withdrawal queues are involved:
+
+```bash
+pnpm curator run --subaccount <id> --strategy BEAR_PERPS --once --plan   # see what it would send
+pnpm curator run --subaccount <id> --strategy BEAR_PERPS                 # trade every 5 minutes
+pnpm curator run --paper BEAR_PERPS --plain --seed 200 --once            # the same on a simulated subaccount
+```
+
+It needs `DERIVE_SESSION_KEY` and `DERIVE_OWNER_ADDRESS` (with trading scope) but no funding subaccount. Each cycle reads the subaccount, runs the strategy and trades to its targets with the same orders as the vault cycle (`runSubaccountCycle` in `src/engine/cycle.ts`). The differences from a vault:
+
+- **Sizing.** At each daily close the strategy sizes on the subaccount's whole mark-to-market value, then holds that book until the next close. Transfers in or out between closes change nothing until the next close.
+- **Dedicate the subaccount to one strategy.** Positions on the assets the strategy trades (any `BTC-…` or `ETH-…` instrument) are treated as its own and traded to its targets. Positions on other assets are logged and left alone.
+- **Minimum order sizes.** An order smaller than Derive's minimum (0.01 BTC and 0.1 ETH on perps) is skipped and logged. At small balances a leg may never open. For example, at $200 bear perps only shorts about 0.1 ETH, and every later change is a whole lot, so the strategy enters and exits in fixed lots.
+- **Memory.** Kept per subaccount and strategy, in `curator/data/<network>-sub<id>-<STRATEGY>/`.
+
 ## Without keys
 
 ```bash
@@ -90,7 +107,7 @@ pnpm curator run --vault <id> --strategy BULL_PERPS --plan   # plan orders witho
 | Path | Role |
 |---|---|
 | `src/strategies/` | One pure module per strategy: memory, NAV, shares and markets in, target positions out |
-| `src/engine/` | The cycle (queues, sizing, orders) and the order planner |
+| `src/engine/` | The vault cycle (queues, sizing, orders), the plain-subaccount cycle and the order planner |
 | `src/exchange/derive.ts` | The SDK: market data via `client.send` into the shared loader, vault and subaccount reads, `mintShares`, `burnShares`, `rejectDepositRequest`, `orders.place` |
 | `src/exchange/paper.ts` | The simulated vault for `--paper` and the tests |
 | `src/exchange/vaultAction.ts` | Reads the amount or shares out of a queued request's signed action |

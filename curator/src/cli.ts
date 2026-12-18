@@ -6,6 +6,8 @@
  *   pnpm curator create   --config <file> [--yes]            validate (and with --yes, create) a vault
  *   pnpm curator run      --vault <id|STRATEGY> [--once] [--interval 300] [--plan]
  *   pnpm curator run      --paper STRATEGY [--seed 100000] [--deposit N] [--withdraw SHARES] [--once]
+ *   pnpm curator run      --subaccount <id> --strategy STRATEGY [--once] [--interval 300] [--plan]
+ *   pnpm curator run      --paper STRATEGY --plain [--seed 200] [--once]
  *   pnpm curator status   --vault <id|STRATEGY>
  *
  * Testnet unless --network mainnet or DERIVE_NETWORK=mainnet. Keys come from the environment only
@@ -20,7 +22,7 @@ import { OPTIONS, parseSeries } from '../../src/domain/trend'
 import { completedCloses, dayKey } from '../../src/domain/vaultCycle'
 import { parseDeployConfig } from './deploy/config'
 import { createVault, loadDeployments, resolveCreate, type Deployment } from './deploy/create'
-import { runVaultCycle } from './engine/cycle'
+import { runSubaccountCycle, runVaultCycle } from './engine/cycle'
 import { credentials, fundingSubaccount, network } from './env'
 import { DeriveExchange } from './exchange/derive'
 import { newPaperBook, PaperExchange, type PaperBook } from './exchange/paper'
@@ -128,6 +130,12 @@ async function create(argv: string[]) {
 async function run(argv: string[]) {
   const net = network(arg(argv, 'network'))
   const paperId = arg(argv, 'paper')
+  const subArg = arg(argv, 'subaccount')
+  const plain = flag(argv, 'plain') || subArg !== undefined
+  if (plain && (arg(argv, 'deposit') || arg(argv, 'withdraw'))) throw new Error('--deposit and --withdraw are vault queue requests: a plain subaccount has no queue')
+  if (subArg !== undefined && paperId) throw new Error('use either --subaccount <id> (live) or --paper STRATEGY --plain, not both')
+  const creds = credentials()
+  if (!paperId && !((creds.sessionKey && creds.ownerAddress) || creds.ownerKey)) throw new Error('live runs need a Derive signer: set DERIVE_SESSION_KEY and DERIVE_OWNER_ADDRESS on the host (or use --paper)')
   let ex: Exchange
   let strategy: Strategy
   let vaultId: number
@@ -139,10 +147,19 @@ async function run(argv: string[]) {
   if (paperId) {
     strategy = strategyById(paperId)
     vaultId = 0
-    key = `paper-${net}-${strategy.id}`
+    key = `paper-${net}-${plain ? 'plain-' : ''}${strategy.id}`
     paperPath = join(vaultDir(key), 'paper.json')
     paperBook = readJson<PaperBook>(paperPath) ?? newPaperBook(Number(arg(argv, 'seed') ?? 100_000))
     ex = new PaperExchange(paperBook, live)
+  } else if (subArg !== undefined) {
+    const s = arg(argv, 'strategy')
+    if (!s) throw new Error('--strategy <STRATEGY> is required with --subaccount (see `pnpm curator strategies`)')
+    strategy = strategyById(s)
+    vaultId = Number(subArg)
+    if (!Number.isInteger(vaultId) || vaultId <= 0) throw new Error('--subaccount <id> must be a subaccount id')
+    depositAsset = arg(argv, 'deposit-asset') ?? 'USDC'
+    key = `${net}-sub${vaultId}-${strategy.id}`
+    ex = live
   } else {
     const d = arg(argv, 'strategy') ? undefined : findDeployment(arg(argv, 'vault'), net)
     strategy = strategyById(d?.strategy ?? arg(argv, 'strategy')!)
@@ -168,7 +185,10 @@ async function run(argv: string[]) {
       first = false
       try {
         const memory = loadMemory(key)
-        const r = await runVaultCycle({ ex, strategy, vaultId, key, depositAssetName: depositAsset, memory, nowMs, history, trade: !flag(argv, 'plan') })
+        const trade = !flag(argv, 'plan')
+        const r = plain
+          ? await runSubaccountCycle({ ex, strategy, subaccountId: vaultId, key, depositAssetName: depositAsset, memory, nowMs, history, trade })
+          : await runVaultCycle({ ex, strategy, vaultId, key, depositAssetName: depositAsset, memory, nowMs, history, trade })
         saveMemory(key, r.memory)
         appendJournal(key, r.events)
         if (paperBook && paperPath) writeJson(paperPath, paperBook)
