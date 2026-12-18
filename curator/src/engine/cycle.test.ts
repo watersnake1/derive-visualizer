@@ -5,7 +5,7 @@ import type { VaultInfo } from '../exchange/types'
 import { STRATEGIES } from '../strategies'
 import { emptyMemory, type StrategyMemory } from '../strategies/types'
 import { DAY, market, rising, T0 } from '../testkit'
-import { runVaultCycle, type CycleInput } from './cycle'
+import { runSubaccountCycle, runVaultCycle, type CycleInput, type SubaccountCycleInput } from './cycle'
 
 const NOW = T0 + 10 * 60_000
 const paths = { BTC: rising(150, 50_000), ETH: rising(150, 2_000) }
@@ -141,5 +141,57 @@ describe('runVaultCycle on a paper vault', () => {
     expect(legs.some((n) => n.startsWith('BTC-') && n.endsWith('-C')) && legs.some((n) => n.startsWith('BTC-') && n.endsWith('-P'))).toBe(true)
     expect(r.memory.straddles?.BTC?.premiumUsd).toBeCloseTo(7_500, -1)
     expect(book2.perps['ETH-PERP']!.size * paths.ETH.at(-1)!).toBeCloseTo(1.5 * 0.5 * (100_000 - r.memory.straddles!.BTC!.premiumUsd), -2)
+  })
+})
+
+describe('runSubaccountCycle on a plain paper subaccount', () => {
+  const sub = (ex: PaperExchange, memory: StrategyMemory, nowMs: number, over: Partial<SubaccountCycleInput> = {}) =>
+    runSubaccountCycle({ ex, strategy: STRATEGIES.BULL_PERPS, subaccountId: 7, key: 'sub-test', depositAssetName: 'USDC', memory, nowMs, ...over })
+
+  it('sizes on the subaccount value at the close and holds the book until the next close', async () => {
+    const { ex, book } = setup(10_000)
+    const first = await sub(ex, emptyMemory(), NOW)
+    const btc0 = perp(ex, 'BTC-PERP')
+    expect(btc0).toBeCloseTo((1.5 * 10_000 * 0.5) / paths.BTC.at(-1)!, 3)
+    expect(first.events.at(-1)!.reason).toMatch(/^subaccount 7 · value \$/)
+
+    book.cash += 5_000 // a transfer in, mid-day
+    const mid = await sub(ex, first.memory, NOW + 3_600_000)
+    expect(kinds(mid.events)).not.toContain('order')
+    expect(perp(ex, 'BTC-PERP')).toBe(btc0)
+
+    await sub(ex, mid.memory, NOW + DAY)
+    expect(perp(ex, 'BTC-PERP') / btc0).toBeCloseTo(15_000 / 10_000, 2)
+  })
+
+  it('skips a leg below the minimum order size and still opens the other', async () => {
+    const book = newPaperBook(200)
+    const ex = new PaperExchange(book, {
+      async loadMarket(asset: string, _req: unknown, nowMs: number) {
+        const m = market(asset, paths[asset as 'BTC' | 'ETH'], nowMs)
+        if (asset === 'BTC') m.perp = { ...m.perp!, min: 0.01, step: 0.0001 }
+        return m
+      },
+    })
+    const r = await sub(ex, emptyMemory(), NOW)
+    expect(perp(ex, 'BTC-PERP')).toBe(0)
+    expect(r.events.some((e) => e.kind === 'skip' && /BTC-PERP: change .* below the minimum 0.01/.test(e.reason))).toBe(true)
+    expect(perp(ex, 'ETH-PERP')).toBeCloseTo((1.5 * 200 * 0.5) / paths.ETH.at(-1)!, 3)
+  })
+
+  it('leaves positions on other assets alone', async () => {
+    const { ex, book } = setup(10_000)
+    book.perps['SOL-PERP'] = { size: 5, mark: 100 }
+    const r = await sub(ex, emptyMemory(), NOW)
+    expect(book.perps['SOL-PERP']!.size).toBe(5)
+    expect(r.events.some((e) => e.kind === 'skip' && e.reason.includes('5 SOL-PERP'))).toBe(true)
+    expect(perp(ex, 'BTC-PERP')).toBeGreaterThan(0)
+  })
+
+  it('only journals the orders when trading is off', async () => {
+    const { ex } = setup(10_000)
+    const r = await sub(ex, emptyMemory(), NOW, { trade: false })
+    expect(perp(ex, 'BTC-PERP')).toBe(0)
+    expect(r.events.filter((e) => e.kind === 'order').every((e) => e.reason.startsWith('would '))).toBe(true)
   })
 })

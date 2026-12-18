@@ -2,9 +2,9 @@ import type { MarketRequest } from '../../../src/api/trendMarket'
 import { STRADDLE } from '../../../src/domain/overlay'
 import { parseOptionName } from '../../../src/domain/instrument'
 import type { TrendMarket } from '../../../src/domain/vaultCycle'
-import type { Exchange, InstrumentSpec, QueueRequest } from '../exchange/types'
+import type { Exchange, InstrumentSpec, Portfolio, QueueRequest } from '../exchange/types'
 import type { JournalEvent } from '../state'
-import type { Strategy, StrategyMemory } from '../strategies/types'
+import type { Position, Strategy, StrategyMemory } from '../strategies/types'
 import { EXECUTION, planOrders } from './orders'
 
 export const QUEUE = {
@@ -47,6 +47,45 @@ export function marketRequest(strategy: Strategy, memory: StrategyMemory, positi
   return req
 }
 
+type Log = (e: Omit<JournalEvent, 'at' | 'vault'>) => void
+
+/** Every asset the strategy trades, or undefined (after logging why) if any failed to load. */
+async function loadMarkets(ex: Exchange, strategy: Strategy, memory: StrategyMemory, positions: Position[], nowMs: number, log: Log): Promise<Map<string, TrendMarket> | undefined> {
+  const req = marketRequest(strategy, memory, positions)
+  const loaded = await Promise.all(strategy.assets.map((a) => ex.loadMarket(a, req, nowMs).catch((err: Error) => (log({ kind: 'warn', asset: a, reason: `market data failed: ${err.message}` }), undefined))))
+  const markets = new Map(loaded.filter((m): m is TrendMarket => !!m).map((m) => [m.asset, m]))
+  if (markets.size < strategy.assets.length) {
+    log({ kind: 'warn', reason: `${markets.size}/${strategy.assets.length} assets loaded: skipping this cycle rather than trade on half the data` })
+    return undefined
+  }
+  return markets
+}
+
+/** Plan the orders from the current positions to the targets and send them (or, with trade false, journal them). */
+async function tradeTo(a: { ex: Exchange; accountId: number; label: string; targets: Record<string, number>; positions: Position[]; markets: Map<string, TrendMarket>; nowMs: number; trade: boolean; log: Log }) {
+  const { ex, log } = a
+  const names = [...new Set([...Object.keys(a.targets), ...a.positions.map((p) => p.instrument)])]
+  const specs = new Map<string, InstrumentSpec>()
+  for (const n of names) specs.set(n, await ex.instrument(n).catch(() => ({ step: 0, min: 0, tick: 0 })))
+  const plan = planOrders({ targets: a.targets, positions: a.positions, markets: a.markets, specs, nowMs: a.nowMs, label: a.label, execution: EXECUTION })
+  for (const s of plan.skipped) log({ kind: 'skip', reason: `${s.instrument}: ${s.reason}` })
+  for (const o of plan.orders) {
+    if (!a.trade) {
+      log({ kind: 'order', reason: `would ${o.side} ${o.amount} ${o.instrument} (limit ${o.limitPrice.toPrecision(6)}, ${o.current} → ${o.target.toPrecision(6)})`, data: { ...o, sent: false } })
+      continue
+    }
+    try {
+      const f = await ex.placeIoc(a.accountId, o)
+      log({ kind: 'order', reason: `${o.side} ${o.amount} ${o.instrument}: filled ${f.filled}${f.filled ? ` @ ${f.avgPrice}` : ''} (${f.status}, fee ${f.fee.toFixed(2)})`, data: { ...o, ...f, sent: true } })
+    } catch (err) {
+      log({ kind: 'warn', reason: `order ${o.side} ${o.amount} ${o.instrument} failed: ${(err as Error).message}` })
+    }
+  }
+}
+
+const trendLine = (strategy: Strategy, memory: StrategyMemory) =>
+  `trend ${strategy.assets.map((a) => `${a} ${memory.regimes[a] === 'bull' ? 'up' : memory.regimes[a] === 'bear' ? 'down' : '–'}`).join(', ')}`
+
 /**
  * One curator cycle for one vault:
  *  1. read the vault row, the subaccount and the markets;
@@ -68,13 +107,8 @@ export async function runVaultCycle(c: CycleInput): Promise<CycleResult> {
     return { memory: c.memory, events }
   }
   let portfolio = await c.ex.portfolio(c.vaultId, c.depositAssetName)
-  const req = marketRequest(c.strategy, c.memory, portfolio.positions)
-  const loaded = await Promise.all(c.strategy.assets.map((a) => c.ex.loadMarket(a, req, c.nowMs).catch((err: Error) => (log({ kind: 'warn', asset: a, reason: `market data failed: ${err.message}` }), undefined))))
-  const markets = new Map(loaded.filter((m): m is TrendMarket => !!m).map((m) => [m.asset, m]))
-  if (markets.size < c.strategy.assets.length) {
-    log({ kind: 'warn', reason: `${markets.size}/${c.strategy.assets.length} assets loaded: skipping this cycle rather than trade on half the data` })
-    return { memory: c.memory, events }
-  }
+  const markets = await loadMarkets(c.ex, c.strategy, c.memory, portfolio.positions, c.nowMs, log)
+  if (!markets) return { memory: c.memory, events }
   // re-read after the market load: the paper exchange marks its book on load
   vault = await c.ex.vault(c.vaultId)
   if (vault.sharePrice === null || vault.navUsd === null) {
@@ -127,23 +161,7 @@ export async function runVaultCycle(c: CycleInput): Promise<CycleResult> {
   for (const n of out.notes) log({ kind: n.kind, asset: n.asset, reason: n.reason })
 
   // ── trade ──
-  const names = [...new Set([...Object.keys(out.targets), ...portfolio.positions.map((p) => p.instrument)])]
-  const specs = new Map<string, InstrumentSpec>()
-  for (const n of names) specs.set(n, await c.ex.instrument(n).catch(() => ({ step: 0, min: 0, tick: 0 })))
-  const plan = planOrders({ targets: out.targets, positions: portfolio.positions, markets, specs, nowMs: c.nowMs, label: `vault-${c.vaultId}`, execution: EXECUTION })
-  for (const s of plan.skipped) log({ kind: 'skip', reason: `${s.instrument}: ${s.reason}` })
-  for (const o of plan.orders) {
-    if (!trade) {
-      log({ kind: 'order', reason: `would ${o.side} ${o.amount} ${o.instrument} (limit ${o.limitPrice.toPrecision(6)}, ${o.current} → ${o.target.toPrecision(6)})`, data: { ...o, sent: false } })
-      continue
-    }
-    try {
-      const f = await c.ex.placeIoc(c.vaultId, o)
-      log({ kind: 'order', reason: `${o.side} ${o.amount} ${o.instrument}: filled ${f.filled}${f.filled ? ` @ ${f.avgPrice}` : ''} (${f.status}, fee ${f.fee.toFixed(2)})`, data: { ...o, ...f, sent: true } })
-    } catch (err) {
-      log({ kind: 'warn', reason: `order ${o.side} ${o.amount} ${o.instrument} failed: ${(err as Error).message}` })
-    }
-  }
+  await tradeTo({ ex: c.ex, accountId: c.vaultId, label: `vault-${c.vaultId}`, targets: out.targets, positions: portfolio.positions, markets, nowMs: c.nowMs, trade, log })
 
   // ── burns, FIFO, as far as cash and margin allow ──
   if (burns.length && trade) {
@@ -170,6 +188,68 @@ export async function runVaultCycle(c: CycleInput): Promise<CycleResult> {
   }
 
   vault = await c.ex.vault(c.vaultId)
-  log({ kind: 'cycle', reason: `NAV $${(vault.navUsd ?? 0).toFixed(2)} · ${vault.totalShares.toFixed(4)} shares at $${(vault.sharePrice ?? 0).toFixed(6)} · trend ${c.strategy.assets.map((a) => `${a} ${out.memory.regimes[a] === 'bull' ? 'up' : out.memory.regimes[a] === 'bear' ? 'down' : '–'}`).join(', ')}${out.newDay ? ' · new close' : ''}` })
+  log({ kind: 'cycle', reason: `NAV $${(vault.navUsd ?? 0).toFixed(2)} · ${vault.totalShares.toFixed(4)} shares at $${(vault.sharePrice ?? 0).toFixed(6)} · ${trendLine(c.strategy, out.memory)}${out.newDay ? ' · new close' : ''}` })
   return { memory: out.memory, events, navUsd: vault.navUsd ?? undefined, sharePrice: vault.sharePrice ?? undefined, shares: vault.totalShares }
+}
+
+export interface SubaccountCycleInput {
+  ex: Exchange
+  strategy: Strategy
+  /** A plain Derive subaccount of the signer's account, dedicated to this strategy. */
+  subaccountId: number
+  /** Journal and memory key (e.g. testnet-sub123-BEAR_PERPS). */
+  key: string
+  /** Collateral the cash figure in the log is read from (e.g. USDC). */
+  depositAssetName: string
+  memory: StrategyMemory
+  nowMs: number
+  history?: Map<string, { t: number; c: number }[]>
+  /** Place orders (default true); false plans them and journals what it would send. */
+  trade?: boolean
+}
+
+/** Positions on the assets the strategy trades are its own; anything else in the subaccount is left alone. */
+export function splitPositions(strategy: Strategy, positions: Position[]): { owned: Position[]; ignored: Position[] } {
+  const mine = (p: Position) => strategy.assets.some((a) => p.instrument.startsWith(`${a}-`))
+  return { owned: positions.filter(mine), ignored: positions.filter((p) => !mine(p)) }
+}
+
+/**
+ * One cycle on a plain subaccount: no vault, no shares, no deposit or withdrawal queue. For testing a
+ * strategy with real orders before (or without) creating a vault.
+ *
+ * The strategy sizes on the subaccount's whole mark-to-market value at each daily close and holds that
+ * book until the next one (the share count is fixed at 1), so price moves and transfers in or out
+ * between closes change nothing until the next close. Orders below Derive's minimum size are skipped
+ * and logged, which at small balances can leave a leg unopened (0.01 BTC, 0.1 ETH on perps).
+ */
+export async function runSubaccountCycle(c: SubaccountCycleInput): Promise<CycleResult> {
+  const events: JournalEvent[] = []
+  const log: Log = (e) => events.push({ at: c.nowMs, vault: c.key, ...e })
+  const trade = c.trade ?? true
+
+  let portfolio: Portfolio = await c.ex.portfolio(c.subaccountId, c.depositAssetName)
+  const markets = await loadMarkets(c.ex, c.strategy, c.memory, splitPositions(c.strategy, portfolio.positions).owned, c.nowMs, log)
+  if (!markets) return { memory: c.memory, events }
+  // re-read after the market load: the paper exchange marks its book on load
+  portfolio = await c.ex.portfolio(c.subaccountId, c.depositAssetName)
+  const { owned, ignored } = splitPositions(c.strategy, portfolio.positions)
+  if (ignored.length) log({ kind: 'skip', reason: `left alone (not ${c.strategy.assets.join('/')}): ${ignored.map((p) => `${p.amount} ${p.instrument}`).join(', ')}` })
+  const navUsd = portfolio.valueUsd
+  if (!Number.isFinite(navUsd) || navUsd <= 0) {
+    log({ kind: 'warn', reason: `subaccount ${c.subaccountId} has no value to trade ($${navUsd}): nothing to do` })
+    return { memory: c.memory, events }
+  }
+
+  const out = c.strategy.run({ nowMs: c.nowMs, navUsd, shares: 1, markets, positions: owned, memory: c.memory, history: c.history })
+  for (const n of out.notes) log({ kind: n.kind, asset: n.asset, reason: n.reason })
+  await tradeTo({ ex: c.ex, accountId: c.subaccountId, label: `sub-${c.subaccountId}`, targets: out.targets, positions: owned, markets, nowMs: c.nowMs, trade, log })
+
+  portfolio = await c.ex.portfolio(c.subaccountId, c.depositAssetName)
+  const held = splitPositions(c.strategy, portfolio.positions).owned
+  log({
+    kind: 'cycle',
+    reason: `subaccount ${c.subaccountId} · value $${portfolio.valueUsd.toFixed(2)} · cash $${portfolio.cash.toFixed(2)} · ${held.map((p) => `${p.amount} ${p.instrument}`).join(', ') || 'no positions'} · ${trendLine(c.strategy, out.memory)}${out.newDay ? ' · new close' : ''}`,
+  })
+  return { memory: out.memory, events, navUsd: portfolio.valueUsd }
 }
