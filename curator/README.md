@@ -51,6 +51,7 @@ You provide four things:
    pnpm curator run --vault <id or STRATEGY>
    ```
    Run it on an always-on host (VM or container, not Vercel), for example under systemd with `Restart=always`.
+   A cycle is every 5 minutes. If a request times out or the websocket drops, the curator closes that socket, connects and logs in again, and retries in 20 seconds. The Derive SDK leaves a timed-out socket open and does not reconnect on its own.
 
 ## What a cycle does (every 5 minutes, `src/engine/cycle.ts`)
 

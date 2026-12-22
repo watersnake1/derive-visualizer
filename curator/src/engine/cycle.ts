@@ -2,6 +2,7 @@ import type { MarketRequest } from '../../../src/api/trendMarket'
 import { STRADDLE } from '../../../src/domain/overlay'
 import { parseOptionName } from '../../../src/domain/instrument'
 import type { TrendMarket } from '../../../src/domain/vaultCycle'
+import { isConnectionError } from '../exchange/connection'
 import type { Exchange, InstrumentSpec, Portfolio, QueueRequest } from '../exchange/types'
 import type { JournalEvent } from '../state'
 import type { Position, Strategy, StrategyMemory } from '../strategies/types'
@@ -52,7 +53,15 @@ type Log = (e: Omit<JournalEvent, 'at' | 'vault'>) => void
 /** Every asset the strategy trades, or undefined (after logging why) if any failed to load. */
 async function loadMarkets(ex: Exchange, strategy: Strategy, memory: StrategyMemory, positions: Position[], nowMs: number, log: Log): Promise<Map<string, TrendMarket> | undefined> {
   const req = marketRequest(strategy, memory, positions)
-  const loaded = await Promise.all(strategy.assets.map((a) => ex.loadMarket(a, req, nowMs).catch((err: Error) => (log({ kind: 'warn', asset: a, reason: `market data failed: ${err.message}` }), undefined))))
+  const loaded = await Promise.all(
+    strategy.assets.map((a) =>
+      ex.loadMarket(a, req, nowMs).catch((err: Error) => {
+        if (isConnectionError(err)) throw err
+        log({ kind: 'warn', asset: a, reason: `market data failed: ${err.message}` })
+        return undefined
+      }),
+    ),
+  )
   const markets = new Map(loaded.filter((m): m is TrendMarket => !!m).map((m) => [m.asset, m]))
   if (markets.size < strategy.assets.length) {
     log({ kind: 'warn', reason: `${markets.size}/${strategy.assets.length} assets loaded: skipping this cycle rather than trade on half the data` })
@@ -66,7 +75,15 @@ async function tradeTo(a: { ex: Exchange; accountId: number; label: string; targ
   const { ex, log } = a
   const names = [...new Set([...Object.keys(a.targets), ...a.positions.map((p) => p.instrument)])]
   const specs = new Map<string, InstrumentSpec>()
-  for (const n of names) specs.set(n, await ex.instrument(n).catch(() => ({ step: 0, min: 0, tick: 0 })))
+  for (const n of names) {
+    specs.set(
+      n,
+      await ex.instrument(n).catch((err: Error) => {
+        if (isConnectionError(err)) throw err
+        return { step: 0, min: 0, tick: 0 }
+      }),
+    )
+  }
   const plan = planOrders({ targets: a.targets, positions: a.positions, markets: a.markets, specs, nowMs: a.nowMs, label: a.label, execution: EXECUTION })
   for (const s of plan.skipped) log({ kind: 'skip', reason: `${s.instrument}: ${s.reason}` })
   for (const o of plan.orders) {
@@ -78,6 +95,7 @@ async function tradeTo(a: { ex: Exchange; accountId: number; label: string; targ
       const f = await ex.placeIoc(a.accountId, o)
       log({ kind: 'order', reason: `${o.side} ${o.amount} ${o.instrument}: filled ${f.filled}${f.filled ? ` @ ${f.avgPrice}` : ''} (${f.status}, fee ${f.fee.toFixed(2)})`, data: { ...o, ...f, sent: true } })
     } catch (err) {
+      if (isConnectionError(err)) throw err
       log({ kind: 'warn', reason: `order ${o.side} ${o.amount} ${o.instrument} failed: ${(err as Error).message}` })
     }
   }
@@ -135,6 +153,7 @@ export async function runVaultCycle(c: CycleInput): Promise<CycleResult> {
         nav += d.amount
         log({ kind: 'mint', reason: `deposit of ${d.amount} ${c.depositAssetName} → ${(d.amount / vault.sharePrice).toFixed(6)} shares at $${vault.sharePrice.toFixed(6)}`, data: { wallet: d.wallet, amount: d.amount, sharePrice: vault.sharePrice } })
       } catch (err) {
+        if (isConnectionError(err)) throw err
         log({ kind: 'warn', reason: `mint failed: ${(err as Error).message}`, data: { wallet: d.wallet, hash: d.hash } })
       }
     }
@@ -181,6 +200,7 @@ export async function runVaultCycle(c: CycleInput): Promise<CycleResult> {
         available -= pay
         log({ kind: 'burn', reason: `withdrawal of ${b.shares} shares → ${pay.toFixed(2)} ${c.depositAssetName} at $${px.toFixed(6)}`, data: { wallet: b.wallet, shares: b.shares, sharePrice: px } })
       } catch (err) {
+        if (isConnectionError(err)) throw err
         log({ kind: 'warn', reason: `burn failed: ${(err as Error).message}`, data: { wallet: b.wallet, hash: b.hash } })
         break
       }

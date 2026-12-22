@@ -27,6 +27,7 @@ import { credentials, fundingSubaccount, network } from './env'
 import { DeriveExchange } from './exchange/derive'
 import { newPaperBook, PaperExchange, type PaperBook } from './exchange/paper'
 import type { Exchange } from './exchange/types'
+import { runLoop } from './runLoop'
 import { appendJournal, loadMemory, readJson, saveMemory, vaultDir, writeJson, type JournalEvent } from './state'
 import { STRATEGIES, strategyById } from './strategies'
 import type { Strategy } from './strategies/types'
@@ -174,16 +175,18 @@ async function run(argv: string[]) {
   const once = flag(argv, 'once')
   let first = true
   try {
-    for (;;) {
-      const nowMs = Date.now()
-      if (paperBook && first) {
-        const dep = arg(argv, 'deposit')
-        const wd = arg(argv, 'withdraw')
-        if (dep) (ex as PaperExchange).requestDeposit('0xpaper-depositor', Number(dep), nowMs)
-        if (wd) (ex as PaperExchange).requestWithdraw('0xpaper-holder', Number(wd), nowMs)
-      }
-      first = false
-      try {
+    await runLoop({
+      once,
+      intervalMs: interval,
+      runCycle: async () => {
+        const nowMs = Date.now()
+        if (paperBook && first) {
+          const dep = arg(argv, 'deposit')
+          const wd = arg(argv, 'withdraw')
+          if (dep) (ex as PaperExchange).requestDeposit('0xpaper-depositor', Number(dep), nowMs)
+          if (wd) (ex as PaperExchange).requestWithdraw('0xpaper-holder', Number(wd), nowMs)
+        }
+        first = false
         const memory = loadMemory(key)
         const trade = !flag(argv, 'plan')
         const r = plain
@@ -193,12 +196,13 @@ async function run(argv: string[]) {
         appendJournal(key, r.events)
         if (paperBook && paperPath) writeJson(paperPath, paperBook)
         print(r.events)
-      } catch (err) {
-        console.error(`[${key}] cycle failed: ${(err as Error).stack ?? err}`)
-      }
-      if (once) break
-      await new Promise((res) => setTimeout(res, interval))
-    }
+      },
+      recover: async () => {
+        console.error(`[${key}] connection lost: dropping the Derive socket and logging in again`)
+        await live.recover()
+      },
+      onError: (err) => console.error(`[${key}] cycle failed: ${(err as Error).stack ?? err}`),
+    })
   } finally {
     await live.close()
   }
