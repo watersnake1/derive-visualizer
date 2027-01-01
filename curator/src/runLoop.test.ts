@@ -76,4 +76,56 @@ describe('runLoop', () => {
     })
     expect(waits).toEqual([300_000])
   })
+
+  it('runs the watch check between cycles, not after the last slice', async () => {
+    const log: string[] = []
+    let cycles = 0
+    await runLoop({
+      once: false,
+      intervalMs: 300_000,
+      watch: { everyMs: 60_000, check: async () => void log.push('check') },
+      runCycle: async () => {
+        cycles += 1
+        log.push('cycle')
+      },
+      sleep: async (ms) => {
+        if (cycles >= 2) throw new Error('done')
+        log.push(`sleep ${ms}`)
+      },
+      onError: () => undefined,
+    }).catch((err: Error) => {
+      if (err.message !== 'done') throw err
+    })
+    expect(log).toEqual(['cycle', 'sleep 60000', 'check', 'sleep 60000', 'check', 'sleep 60000', 'check', 'sleep 60000', 'check', 'sleep 60000', 'cycle'])
+  })
+
+  it('recovers the connection when a watch check loses it, and runs the cycle after the short retry', async () => {
+    const waits: number[] = []
+    const recovered: string[] = []
+    let checks = 0
+    await runLoop({
+      once: false,
+      intervalMs: 300_000,
+      retryMs: 20_000,
+      watch: {
+        everyMs: 60_000,
+        check: async () => {
+          checks += 1
+          if (checks === 1) throw new DeriveTimeoutError('public/get_index_chart_data: no response within 20000ms')
+        },
+      },
+      runCycle: async () => undefined,
+      recover: async () => void recovered.push('recover'),
+      sleep: async (ms) => {
+        waits.push(ms)
+        if (waits.length >= 3) throw new Error('done')
+      },
+      onError: () => undefined,
+    }).catch((err: Error) => {
+      if (err.message !== 'done') throw err
+    })
+    expect(recovered).toEqual(['recover'])
+    // 60s, the check fails, then at most the 20s retry before the next cycle
+    expect(waits.slice(0, 2)).toEqual([60_000, 20_000])
+  })
 })

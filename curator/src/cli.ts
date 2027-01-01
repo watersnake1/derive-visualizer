@@ -4,7 +4,7 @@
  *   pnpm curator strategies                                  what each strategy does
  *   pnpm curator market   [--network testnet|mainnet]        public market check through the SDK
  *   pnpm curator create   --config <file> [--yes]            validate (and with --yes, create) a vault
- *   pnpm curator run      --vault <id|STRATEGY> [--once] [--interval 300] [--plan]
+ *   pnpm curator run      --vault <id|STRATEGY> [--once] [--interval 300] [--breaker-check 60] [--plan]
  *   pnpm curator run      --paper STRATEGY [--seed 100000] [--deposit N] [--withdraw SHARES] [--once]
  *   pnpm curator run      --subaccount <id> --strategy STRATEGY [--once] [--interval 300] [--plan]
  *   pnpm curator run      --paper STRATEGY --plain [--seed 200] [--once]
@@ -22,7 +22,9 @@ import { OPTIONS, parseSeries } from '../../src/domain/trend'
 import { completedCloses, dayKey } from '../../src/domain/vaultCycle'
 import { parseDeployConfig } from './deploy/config'
 import { createVault, loadDeployments, resolveCreate, type Deployment } from './deploy/create'
-import { runSubaccountCycle, runVaultCycle } from './engine/cycle'
+import { BREAKER, checkBreaker, describeBreaker } from './engine/breaker'
+import { runSubaccountCycle, runVaultCycle, splitPositions } from './engine/cycle'
+import { deribitDvol } from './exchange/dvol'
 import { credentials, fundingSubaccount, network } from './env'
 import { DeriveExchange } from './exchange/derive'
 import { newPaperBook, PaperExchange, type PaperBook } from './exchange/paper'
@@ -173,11 +175,29 @@ async function run(argv: string[]) {
   const history = loadHistory(strategy)
   const interval = Number(arg(argv, 'interval') ?? 300) * 1000
   const once = flag(argv, 'once')
+  const trade = !flag(argv, 'plan')
+  // the circuit breaker: checked at the start of every cycle and every --breaker-check seconds in between (0: cycles only)
+  const breaker = { dvol: deribitDvol() }
+  const checkMs = Number(arg(argv, 'breaker-check') ?? BREAKER.checkMs / 1000) * 1000
+  const owns = plain ? (p: { instrument: string; amount: number; mark: number }) => splitPositions(strategy, [p]).owned.length > 0 : () => true
   let first = true
   try {
     await runLoop({
       once,
       intervalMs: interval,
+      watch: {
+        everyMs: checkMs,
+        check: async () => {
+          const memory = loadMemory(key)
+          const b = await checkBreaker({ ex, accountId: vaultId, label: plain ? `sub-${vaultId}` : `vault-${vaultId}`, depositAssetName: depositAsset, owns, nowMs: Date.now(), trade, strategy, memory, dvol: breaker.dvol, quiet: true })
+          if (!b.events.length) return
+          const events: JournalEvent[] = b.events.map((e) => ({ at: Date.now(), vault: key, ...e }))
+          saveMemory(key, b.memory)
+          appendJournal(key, events)
+          if (paperBook && paperPath) writeJson(paperPath, paperBook)
+          print([...events, { at: Date.now(), vault: key, kind: 'cycle', reason: describeBreaker(b.memory.breaker, b.evaluation.detail) }])
+        },
+      },
       runCycle: async () => {
         const nowMs = Date.now()
         if (paperBook && first) {
@@ -188,10 +208,9 @@ async function run(argv: string[]) {
         }
         first = false
         const memory = loadMemory(key)
-        const trade = !flag(argv, 'plan')
         const r = plain
-          ? await runSubaccountCycle({ ex, strategy, subaccountId: vaultId, key, depositAssetName: depositAsset, memory, nowMs, history, trade })
-          : await runVaultCycle({ ex, strategy, vaultId, key, depositAssetName: depositAsset, memory, nowMs, history, trade })
+          ? await runSubaccountCycle({ ex, strategy, subaccountId: vaultId, key, depositAssetName: depositAsset, memory, nowMs, history, trade, breaker })
+          : await runVaultCycle({ ex, strategy, vaultId, key, depositAssetName: depositAsset, memory, nowMs, history, trade, breaker })
         saveMemory(key, r.memory)
         appendJournal(key, r.events)
         if (paperBook && paperPath) writeJson(paperPath, paperBook)
@@ -218,6 +237,7 @@ async function status(argv: string[]) {
     console.log(`${d.name} · vault ${d.vaultId} on ${net} · ${d.strategy}`)
     console.log(`  NAV $${v.navUsd?.toFixed(2) ?? '?'} · ${v.totalShares} shares at $${v.sharePrice?.toFixed(6) ?? '?'} · fees ${v.managementFeeBps / 100}% / ${v.performanceFeeBps / 100}% · ${v.closed ? 'CLOSED' : 'open'}`)
     const m = loadMemory(`${net}-${d.vaultId}`)
+    console.log(`  ${describeBreaker(m.breaker)}${m.breaker ? `: ${m.breaker.reason}` : ''}`)
     console.log(`  trend ${Object.entries(m.regimes).map(([a, r]) => `${a} ${r === 'bull' ? 'up' : 'down'}`).join(', ') || '–'} (close of ${m.signalDay ?? '–'})${m.straddles ? ` · straddles ${Object.values(m.straddles).map((s) => `${s.call}/${s.put}`).join(', ')}` : ''}`)
     if (!creds.sessionKey) {
       console.log('  (set DERIVE_SESSION_KEY and DERIVE_OWNER_ADDRESS to see positions and the queues)')

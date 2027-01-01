@@ -3,16 +3,26 @@ import { STRADDLE } from '../../../src/domain/overlay'
 import { parseOptionName } from '../../../src/domain/instrument'
 import type { TrendMarket } from '../../../src/domain/vaultCycle'
 import { isConnectionError } from '../exchange/connection'
-import type { Exchange, InstrumentSpec, Portfolio, QueueRequest } from '../exchange/types'
+import type { DvolFeed } from '../exchange/dvol'
+import type { Exchange, Portfolio, QueueRequest } from '../exchange/types'
 import type { JournalEvent } from '../state'
-import type { Position, Strategy, StrategyMemory } from '../strategies/types'
-import { EXECUTION, planOrders } from './orders'
+import type { Position, Strategy, StrategyMemory, StrategyOutput } from '../strategies/types'
+import { checkBreaker, describeBreaker, haltMemory, type BreakerConfig } from './breaker'
+import { EMERGENCY_EXECUTION, EXECUTION } from './orders'
+import { tradeTo, type Log } from './trade'
 
 export const QUEUE = {
   /** Share of the initial-margin surplus a withdrawal may use (the rest stays as a buffer). */
   headroomUse: 0.8,
   /** Warn once a queued withdrawal is this old: Derive requires processing within 14 days. */
   staleMs: 7 * 86_400_000,
+}
+
+/** The circuit breaker's feeds and settings. Without it a cycle does no checks (a halt already in memory still holds). */
+export interface BreakerSetup {
+  dvol?: DvolFeed
+  cfg?: BreakerConfig
+  sleep?: (ms: number) => Promise<void>
 }
 
 export interface CycleInput {
@@ -30,6 +40,7 @@ export interface CycleInput {
   settle?: boolean
   /** Place orders (default true); false plans them and journals what it would send. */
   trade?: boolean
+  breaker?: BreakerSetup
 }
 
 export interface CycleResult {
@@ -47,8 +58,6 @@ export function marketRequest(strategy: Strategy, memory: StrategyMemory, positi
   if (strategy.id === 'BULL_PERPS_STRADDLE') req.windows = [{ minDays: STRADDLE.minTenorDays, maxDays: STRADDLE.maxTenorDays }]
   return req
 }
-
-type Log = (e: Omit<JournalEvent, 'at' | 'vault'>) => void
 
 /** Every asset the strategy trades, or undefined (after logging why) if any failed to load. */
 async function loadMarkets(ex: Exchange, strategy: Strategy, memory: StrategyMemory, positions: Position[], nowMs: number, log: Log): Promise<Map<string, TrendMarket> | undefined> {
@@ -70,35 +79,26 @@ async function loadMarkets(ex: Exchange, strategy: Strategy, memory: StrategyMem
   return markets
 }
 
-/** Plan the orders from the current positions to the targets and send them (or, with trade false, journal them). */
-async function tradeTo(a: { ex: Exchange; accountId: number; label: string; targets: Record<string, number>; positions: Position[]; markets: Map<string, TrendMarket>; nowMs: number; trade: boolean; log: Log }) {
-  const { ex, log } = a
-  const names = [...new Set([...Object.keys(a.targets), ...a.positions.map((p) => p.instrument)])]
-  const specs = new Map<string, InstrumentSpec>()
-  for (const n of names) {
-    specs.set(
-      n,
-      await ex.instrument(n).catch((err: Error) => {
-        if (isConnectionError(err)) throw err
-        return { step: 0, min: 0, tick: 0 }
-      }),
-    )
+/**
+ * The breaker over a strategy run. While halted, or cleared but waiting for a close, the strategy still
+ * runs (its trend keeps stepping at each close) but its targets are set aside for cash, at emergency
+ * limits, and its book is emptied. At the first close after the halt clears, its targets stand again.
+ */
+function guard(out: StrategyOutput, shares: number, log: Log): { targets: Record<string, number>; memory: StrategyMemory; execution: typeof EXECUTION } {
+  const b = out.memory.breaker
+  // the close must have happened after the halt cleared (the close of day D is at D+1 00:00 UTC), even if a cycle read it late
+  const reenter = !!b && b.status === 'resuming' && out.newDay && !!out.memory.signalDay && Date.parse(`${out.memory.signalDay}T00:00:00Z`) + 86_400_000 >= (b.clearedAt ?? 0)
+  const notes = b && !reenter ? out.notes.filter((n) => n.kind !== 'target') : out.notes
+  for (const n of notes) log({ kind: n.kind, asset: n.asset, reason: n.reason })
+  if (!b) return { targets: out.targets, memory: out.memory, execution: EXECUTION }
+  if (reenter) {
+    const memory = { ...out.memory }
+    delete memory.breaker
+    log({ kind: 'breaker', reason: `re-armed: back to the strategy's targets at this close (halted since ${new Date(b.trippedAt).toISOString().slice(0, 16).replace('T', ' ')} UTC)` })
+    return { targets: out.targets, memory, execution: EXECUTION }
   }
-  const plan = planOrders({ targets: a.targets, positions: a.positions, markets: a.markets, specs, nowMs: a.nowMs, label: a.label, execution: EXECUTION })
-  for (const s of plan.skipped) log({ kind: 'skip', reason: `${s.instrument}: ${s.reason}` })
-  for (const o of plan.orders) {
-    if (!a.trade) {
-      log({ kind: 'order', reason: `would ${o.side} ${o.amount} ${o.instrument} (limit ${o.limitPrice.toPrecision(6)}, ${o.current} → ${o.target.toPrecision(6)})`, data: { ...o, sent: false } })
-      continue
-    }
-    try {
-      const f = await ex.placeIoc(a.accountId, o)
-      log({ kind: 'order', reason: `${o.side} ${o.amount} ${o.instrument}: filled ${f.filled}${f.filled ? ` @ ${f.avgPrice}` : ''} (${f.status}, fee ${f.fee.toFixed(2)})`, data: { ...o, ...f, sent: true } })
-    } catch (err) {
-      if (isConnectionError(err)) throw err
-      log({ kind: 'warn', reason: `order ${o.side} ${o.amount} ${o.instrument} failed: ${(err as Error).message}` })
-    }
-  }
+  log({ kind: 'skip', reason: `${describeBreaker(b)}: the strategy's targets are set aside, the book stays in cash` })
+  return { targets: {}, memory: haltMemory(out.memory, shares), execution: EMERGENCY_EXECUTION }
 }
 
 const trendLine = (strategy: Strategy, memory: StrategyMemory) =>
@@ -124,14 +124,22 @@ export async function runVaultCycle(c: CycleInput): Promise<CycleResult> {
     log({ kind: 'warn', reason: 'vault is closed: nothing to do' })
     return { memory: c.memory, events }
   }
+  let memory = c.memory
+  let breakerDetail: string | undefined
+  if (c.breaker) {
+    const b = await checkBreaker({ ex: c.ex, accountId: c.vaultId, label: `vault-${c.vaultId}`, depositAssetName: c.depositAssetName, owns: () => true, nowMs: c.nowMs, trade, strategy: c.strategy, memory, shares: vault.totalShares, dvol: c.breaker.dvol, cfg: c.breaker.cfg, sleep: c.breaker.sleep })
+    for (const e of b.events) log(e)
+    memory = b.memory
+    breakerDetail = b.evaluation.detail
+  }
   let portfolio = await c.ex.portfolio(c.vaultId, c.depositAssetName)
-  const markets = await loadMarkets(c.ex, c.strategy, c.memory, portfolio.positions, c.nowMs, log)
-  if (!markets) return { memory: c.memory, events }
+  const markets = await loadMarkets(c.ex, c.strategy, memory, portfolio.positions, c.nowMs, log)
+  if (!markets) return { memory, events }
   // re-read after the market load: the paper exchange marks its book on load
   vault = await c.ex.vault(c.vaultId)
   if (vault.sharePrice === null || vault.navUsd === null) {
     log({ kind: 'warn', reason: 'Derive cannot price the vault right now (share price or NAV unset): no settlement or trading this cycle' })
-    return { memory: c.memory, events }
+    return { memory, events }
   }
 
   // ── deposits ──
@@ -176,11 +184,11 @@ export async function runVaultCycle(c: CycleInput): Promise<CycleResult> {
   const navUsd = price * shares
 
   // ── strategy ──
-  const out = c.strategy.run({ nowMs: c.nowMs, navUsd, shares, markets, positions: portfolio.positions, memory: c.memory, history: c.history })
-  for (const n of out.notes) log({ kind: n.kind, asset: n.asset, reason: n.reason })
+  const out = c.strategy.run({ nowMs: c.nowMs, navUsd, shares, markets, positions: portfolio.positions, memory, history: c.history })
+  const g = guard(out, shares, log)
 
   // ── trade ──
-  await tradeTo({ ex: c.ex, accountId: c.vaultId, label: `vault-${c.vaultId}`, targets: out.targets, positions: portfolio.positions, markets, nowMs: c.nowMs, trade, log })
+  await tradeTo({ ex: c.ex, accountId: c.vaultId, label: `vault-${c.vaultId}`, targets: g.targets, positions: portfolio.positions, markets, nowMs: c.nowMs, trade, log, execution: g.execution })
 
   // ── burns, FIFO, as far as cash and margin allow ──
   if (burns.length && trade) {
@@ -208,8 +216,8 @@ export async function runVaultCycle(c: CycleInput): Promise<CycleResult> {
   }
 
   vault = await c.ex.vault(c.vaultId)
-  log({ kind: 'cycle', reason: `NAV $${(vault.navUsd ?? 0).toFixed(2)} · ${vault.totalShares.toFixed(4)} shares at $${(vault.sharePrice ?? 0).toFixed(6)} · ${trendLine(c.strategy, out.memory)}${out.newDay ? ' · new close' : ''}` })
-  return { memory: out.memory, events, navUsd: vault.navUsd ?? undefined, sharePrice: vault.sharePrice ?? undefined, shares: vault.totalShares }
+  log({ kind: 'cycle', reason: `NAV $${(vault.navUsd ?? 0).toFixed(2)} · ${vault.totalShares.toFixed(4)} shares at $${(vault.sharePrice ?? 0).toFixed(6)} · ${trendLine(c.strategy, g.memory)}${out.newDay ? ' · new close' : ''}${c.breaker || g.memory.breaker ? ` · ${describeBreaker(g.memory.breaker, breakerDetail)}` : ''}` })
+  return { memory: g.memory, events, navUsd: vault.navUsd ?? undefined, sharePrice: vault.sharePrice ?? undefined, shares: vault.totalShares }
 }
 
 export interface SubaccountCycleInput {
@@ -226,6 +234,7 @@ export interface SubaccountCycleInput {
   history?: Map<string, { t: number; c: number }[]>
   /** Place orders (default true); false plans them and journals what it would send. */
   trade?: boolean
+  breaker?: BreakerSetup
 }
 
 /** Positions on the assets the strategy trades are its own; anything else in the subaccount is left alone. */
@@ -248,9 +257,18 @@ export async function runSubaccountCycle(c: SubaccountCycleInput): Promise<Cycle
   const log: Log = (e) => events.push({ at: c.nowMs, vault: c.key, ...e })
   const trade = c.trade ?? true
 
+  let memory = c.memory
+  let breakerDetail: string | undefined
+  if (c.breaker) {
+    const owns = (p: Position) => splitPositions(c.strategy, [p]).owned.length > 0
+    const b = await checkBreaker({ ex: c.ex, accountId: c.subaccountId, label: `sub-${c.subaccountId}`, depositAssetName: c.depositAssetName, owns, nowMs: c.nowMs, trade, strategy: c.strategy, memory, shares: 1, dvol: c.breaker.dvol, cfg: c.breaker.cfg, sleep: c.breaker.sleep })
+    for (const e of b.events) log(e)
+    memory = b.memory
+    breakerDetail = b.evaluation.detail
+  }
   let portfolio: Portfolio = await c.ex.portfolio(c.subaccountId, c.depositAssetName)
-  const markets = await loadMarkets(c.ex, c.strategy, c.memory, splitPositions(c.strategy, portfolio.positions).owned, c.nowMs, log)
-  if (!markets) return { memory: c.memory, events }
+  const markets = await loadMarkets(c.ex, c.strategy, memory, splitPositions(c.strategy, portfolio.positions).owned, c.nowMs, log)
+  if (!markets) return { memory, events }
   // re-read after the market load: the paper exchange marks its book on load
   portfolio = await c.ex.portfolio(c.subaccountId, c.depositAssetName)
   const { owned, ignored } = splitPositions(c.strategy, portfolio.positions)
@@ -258,18 +276,18 @@ export async function runSubaccountCycle(c: SubaccountCycleInput): Promise<Cycle
   const navUsd = portfolio.valueUsd
   if (!Number.isFinite(navUsd) || navUsd <= 0) {
     log({ kind: 'warn', reason: `subaccount ${c.subaccountId} has no value to trade ($${navUsd}): nothing to do` })
-    return { memory: c.memory, events }
+    return { memory, events }
   }
 
-  const out = c.strategy.run({ nowMs: c.nowMs, navUsd, shares: 1, markets, positions: owned, memory: c.memory, history: c.history })
-  for (const n of out.notes) log({ kind: n.kind, asset: n.asset, reason: n.reason })
-  await tradeTo({ ex: c.ex, accountId: c.subaccountId, label: `sub-${c.subaccountId}`, targets: out.targets, positions: owned, markets, nowMs: c.nowMs, trade, log })
+  const out = c.strategy.run({ nowMs: c.nowMs, navUsd, shares: 1, markets, positions: owned, memory, history: c.history })
+  const g = guard(out, 1, log)
+  await tradeTo({ ex: c.ex, accountId: c.subaccountId, label: `sub-${c.subaccountId}`, targets: g.targets, positions: owned, markets, nowMs: c.nowMs, trade, log, execution: g.execution })
 
   portfolio = await c.ex.portfolio(c.subaccountId, c.depositAssetName)
   const held = splitPositions(c.strategy, portfolio.positions).owned
   log({
     kind: 'cycle',
-    reason: `subaccount ${c.subaccountId} · value $${portfolio.valueUsd.toFixed(2)} · cash $${portfolio.cash.toFixed(2)} · ${held.map((p) => `${p.amount} ${p.instrument}`).join(', ') || 'no positions'} · ${trendLine(c.strategy, out.memory)}${out.newDay ? ' · new close' : ''}`,
+    reason: `subaccount ${c.subaccountId} · value $${portfolio.valueUsd.toFixed(2)} · cash $${portfolio.cash.toFixed(2)} · ${held.map((p) => `${p.amount} ${p.instrument}`).join(', ') || 'no positions'} · ${trendLine(c.strategy, g.memory)}${out.newDay ? ' · new close' : ''}${c.breaker || g.memory.breaker ? ` · ${describeBreaker(g.memory.breaker, breakerDetail)}` : ''}`,
   })
-  return { memory: out.memory, events, navUsd: portfolio.valueUsd }
+  return { memory: g.memory, events, navUsd: portfolio.valueUsd }
 }

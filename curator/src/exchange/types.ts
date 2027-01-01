@@ -45,6 +45,14 @@ export interface QueueRequest {
   shares?: number
 }
 
+/** A spot-index candle (Derive's index, the price the venue marks to). `t` is the bucket start, ms. */
+export interface IndexCandle {
+  t: number
+  high: number
+  low: number
+  close: number
+}
+
 export interface InstrumentSpec {
   step: number
   min: number
@@ -80,6 +88,8 @@ export interface Exchange {
   readonly kind: 'derive' | 'paper'
   loadMarket(asset: string, req: MarketRequest, nowMs: number): Promise<TrendMarket>
   instrument(name: string): Promise<InstrumentSpec>
+  /** 5-minute index candles between two times (ms), oldest first, for the circuit breaker. */
+  indexWindow(asset: string, fromMs: number, toMs: number): Promise<IndexCandle[]>
   vault(vaultId: number): Promise<VaultInfo>
   portfolio(vaultId: number, depositAsset: string): Promise<Portfolio>
   liveDeposits(vaultId: number): Promise<QueueRequest[]>
