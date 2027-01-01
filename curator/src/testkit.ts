@@ -43,3 +43,17 @@ export function market(asset: string, path: number[], nowMs: number, optionDays:
 
 export const rising = (n: number, start: number) => Array.from({ length: n }, (_, i) => start * 1.01 ** i)
 export const falling = (n: number, start: number) => Array.from({ length: n }, (_, i) => start * 0.99 ** i)
+
+/** 24 hours of 5-minute index candles ending at nowMs: the first at `high`, one at `low`, the last closing at `close`. */
+export function indexCandles(nowMs: number, w: { high: number; low: number; close: number }) {
+  const step = 300_000
+  const n = 288
+  const start = nowMs - (n - 1) * step
+  return Array.from({ length: n }, (_, k) => {
+    const mid = (w.high + w.low) / 2
+    const c = k === n - 1 ? w.close : mid
+    const high = k === 0 ? w.high : Math.max(c, mid)
+    const low = k === Math.floor(n / 2) ? w.low : Math.min(c, mid)
+    return { t: start + k * step, high, low, close: c }
+  })
+}

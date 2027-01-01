@@ -35,7 +35,7 @@ export const saveMemory = (key: string, m: StrategyMemory) => writeJson(join(vau
 export interface JournalEvent {
   at: number
   vault: string
-  kind: 'signal' | 'target' | 'skip' | 'expiry' | 'order' | 'mint' | 'burn' | 'reject' | 'warn' | 'cycle'
+  kind: 'signal' | 'target' | 'skip' | 'expiry' | 'order' | 'mint' | 'burn' | 'reject' | 'warn' | 'cycle' | 'breaker'
   asset?: string
   reason: string
   data?: Record<string, unknown>

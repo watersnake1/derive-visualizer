@@ -35,6 +35,23 @@ export interface StraddleMemo {
 }
 
 /**
+ * The circuit breaker after a trip (absent while it is armed). `halted`: the book is being, or has
+ * been, closed to cash and nothing is bought. `resuming`: the halt is over and the trigger has cleared;
+ * the strategy re-enters at the next daily close.
+ */
+export interface BreakerState {
+  status: 'halted' | 'resuming'
+  /** When it tripped, ms. */
+  trippedAt: number
+  asset: string
+  reason: string
+  /** True once the book has been seen flat since the trip. */
+  flat: boolean
+  /** When the halt ended, ms (resuming only). */
+  clearedAt?: number
+}
+
+/**
  * The strategy's own memory between cycles. Positions and NAV always come from Derive; this holds
  * only what Derive cannot tell us: the trend state, what was targeted and for how many shares, and
  * the overlay's open straddles. Losing it is recoverable: the regimes replay from the closes.
@@ -48,6 +65,8 @@ export interface StrategyMemory {
   /** Assets whose buy found nothing suitable listed; retried every cycle until the next close. */
   pending?: string[]
   straddles?: Record<string, StraddleMemo>
+  /** The circuit breaker's state while tripped; absent while armed. Set by the engine, not the strategy. */
+  breaker?: BreakerState
 }
 
 export const emptyMemory = (): StrategyMemory => ({ version: 1, regimes: {} })

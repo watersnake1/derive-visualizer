@@ -3,11 +3,12 @@ import { intrinsic } from '../../../src/domain/black76'
 import { orderFee, PERP_TAKER_RATE } from '../../../src/domain/fees'
 import { parseOptionName } from '../../../src/domain/instrument'
 import type { TrendMarket } from '../../../src/domain/vaultCycle'
-import type { Exchange, Fill, InstrumentSpec, OrderRequest, Portfolio, QueueRequest, VaultInfo } from './types'
+import type { Exchange, Fill, IndexCandle, InstrumentSpec, OrderRequest, Portfolio, QueueRequest, VaultInfo } from './types'
 
 /** Where paper markets come from: live public Derive data (DeriveExchange) or fixed markets in tests. */
 export interface MarketSource {
   loadMarket(asset: string, req: MarketRequest, nowMs: number): Promise<TrendMarket>
+  indexWindow?(asset: string, fromMs: number, toMs: number): Promise<IndexCandle[]>
 }
 
 export interface PaperBook {
@@ -60,6 +61,11 @@ export class PaperExchange implements Exchange {
     this.markets.set(asset, m)
     this.mark(nowMs)
     return m
+  }
+
+  async indexWindow(asset: string, fromMs: number, toMs: number): Promise<IndexCandle[]> {
+    if (!this.source.indexWindow) throw new Error('this market source has no index candles')
+    return this.source.indexWindow(asset, fromMs, toMs)
   }
 
   /** Book perp P&L and funding to the current marks, and settle expired options at the index. */

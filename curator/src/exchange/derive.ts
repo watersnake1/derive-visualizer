@@ -1,11 +1,11 @@
 import { DeriveClient, type DeriveClientOptions, type NetworkName } from '@derivexyz/derive-ts'
-import type { z } from 'zod'
+import { z } from 'zod'
 import { loadTrendMarket, type Caller, type MarketRequest } from '../../../src/api/trendMarket'
 import type { TrendMarket } from '../../../src/domain/vaultCycle'
 import type { Credentials } from '../env'
 import type { Position } from '../strategies/types'
 import { isConnectionError } from './connection'
-import type { Exchange, Fill, InstrumentSpec, OrderRequest, Portfolio, QueueRequest, VaultInfo } from './types'
+import type { Exchange, Fill, IndexCandle, InstrumentSpec, OrderRequest, Portfolio, QueueRequest, VaultInfo } from './types'
 import { decodeVaultAction } from './vaultAction'
 
 const num = (x: string | number | null | undefined) => (x === null || x === undefined || x === '' ? NaN : Number(x))
@@ -16,6 +16,9 @@ export function dec(x: number, places = 12): string {
   if (!Number.isFinite(x)) throw new Error(`not a finite number: ${x}`)
   return x.toFixed(places).replace(/\.?0+$/, '') || '0'
 }
+
+const wireNum = z.union([z.string(), z.number()]).transform((v) => Number(v))
+const indexCandlesSchema = z.array(z.object({ timestamp: z.number(), high_price: wireNum, low_price: wireNum, close_price: wireNum }))
 
 export interface DeriveExchangeOptions {
   wsFactory?: DeriveClientOptions['wsFactory']
@@ -100,6 +103,11 @@ export class DeriveExchange implements Exchange {
 
   loadMarket(asset: string, req: MarketRequest, nowMs: number): Promise<TrendMarket> {
     return this.invoke(() => loadTrendMarket(asset, nowMs, this.caller, req))
+  }
+
+  async indexWindow(asset: string, fromMs: number, toMs: number): Promise<IndexCandle[]> {
+    const rows = await this.caller('get_index_chart_data', { currency: asset, start_timestamp: Math.floor(fromMs / 1000), end_timestamp: Math.ceil(toMs / 1000), period: 300 }, indexCandlesSchema)
+    return rows.map((r) => ({ t: r.timestamp * 1000, high: r.high_price, low: r.low_price, close: r.close_price })).sort((a, b) => a.t - b.t)
   }
 
   async instrument(name: string): Promise<InstrumentSpec> {

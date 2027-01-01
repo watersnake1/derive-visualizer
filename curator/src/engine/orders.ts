@@ -14,6 +14,17 @@ export const EXECUTION = {
   band: 0.02,
 }
 
+/**
+ * Execution for the circuit breaker's unwind: getting out matters more than the price, in a market
+ * that is moving fast with thin books. Perps up to 2% past the mark, options up to 10 vol points
+ * under it, and no band: every position is closed in full.
+ */
+export const EMERGENCY_EXECUTION: typeof EXECUTION = {
+  perpSlippage: 0.02,
+  optionVolPts: 10,
+  band: 0,
+}
+
 export interface PlannedOrder extends OrderRequest {
   current: number
   target: number
