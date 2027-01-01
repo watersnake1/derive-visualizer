@@ -55,6 +55,7 @@ You provide four things:
 
 ## What a cycle does (every 5 minutes, `src/engine/cycle.ts`)
 
+0. **Circuit breaker check** (see below). While it is tripped, the rest of the cycle runs but the book is held in cash.
 1. **Read** the vault row (NAV, share price, total shares), the vault subaccount (positions, deposit-asset cash, margin surplus) and the markets. If Derive cannot price the vault, nothing is settled or traded that cycle.
 2. **Deposits:** mint queued deposits first-in first-out at Derive's `simulated_share_price_usd`. A deposit that would take NAV past `mtmCapUsd` is rejected, which releases the holder's funds. Deposits go first because their cash can fund withdrawals.
 3. **Size the book** for the shares that will remain after queued withdrawals, and run the strategy:
@@ -70,6 +71,41 @@ You provide four things:
 A withdrawal still queued after 7 days raises a warning in the journal; Derive requires processing within 14 days.
 
 Positions and NAV always come from Derive. `curator/data/<network>-<vault>/memory.json` holds only the strategy's own memory: the trend state, the last targets and share count, and open straddles. Each cycle's decisions, orders, mints and burns go to `journal/<day>.jsonl`.
+
+## Circuit breaker (`src/engine/breaker.ts`)
+
+This is an emergency stop for a catastrophic move against the book, like a stock-exchange circuit breaker.
+
+**When it trips.** It is checked at the start of every cycle and every minute in between (`--breaker-check <seconds>`, default 60; `0` checks at cycle starts only):
+
+| Strategies | Trips when any traded asset is… |
+|---|---|
+| BULL_PERPS, BULL_OPTIONS, BULL_PERPS_STRADDLE | **20% or more below its 24-hour high and** its DVOL is **at least 1.5×** its 24-hour low |
+| BEAR_PERPS, BEAR_OPTIONS | **25% or more above its 24-hour low** (price alone) |
+
+- If DVOL cannot be read, the bull rule falls back to a 25% drop alone and the cycle log warns about it.
+- One asset tripping trips the whole book.
+
+**What happens when it trips.**
+1. Every position is closed: perps, calls, puts and open straddles. The orders are immediate-or-cancel and reduce-only, at emergency limits (2% past the mark for perps, 10 vol points for options).
+2. It tries up to five times, 3 seconds apart, re-reading the book and quotes each time. Anything still open is retried at every check. An option with no bid can stay open until a bid appears or it settles.
+3. On a plain subaccount, only the strategy's own BTC/ETH positions are closed.
+4. **Halt:** nothing is bought for at least 24 hours, and until the trigger no longer holds.
+5. **Resume:** the strategy re-enters at the first daily close after that, following its trend signal as usual. Perps are sized from NAV, calls or puts are bought if the trend is on, and the straddle overlay starts with no straddle open.
+
+While it is halted, vault deposits and withdrawals keep settling (the vault is all cash). The state is kept in `memory.json` under `breaker`. `pnpm curator status` and every cycle line show it. A trip, the end of the halt and the re-entry are all journaled as `breaker` events.
+
+**Data.**
+- Price: Derive's own index, as 5-minute candles over the last 24 hours (`public/get_index_chart_data`).
+- Vol: Deribit's 30-day implied-vol index, DVOL (`public/get_volatility_index_data`, hourly; no keys). DVOL exists for BTC and ETH, the only assets the strategies trade. Derive has no vol index of its own.
+- An asset whose candles are missing or more than 20 minutes old gives no reading, and cannot trip.
+
+**Calibration** (hourly BTC and ETH data, March 2021 to January 2027):
+- The bull rule would have tripped about once a year: BTC twice and ETH five times, in the LUNA, FTX, August 2024, February 2025 and December 2026 crashes.
+- DVOL never doubled within a day in that history (the most was 1.88×), so a 2× vol rule would never have fired.
+- Squeezes do not come with vol spikes: DVOL was 1.0–1.4× its 24-hour low on the largest rallies. So the bear rule uses price alone. It would have tripped BTC twice and ETH seven times.
+
+**What it costs.** In that history the bull-side trips mostly sold near the bottom: price was higher a day later in 17 of 21 drops of 20% or more. The breaker is insurance against a collapse that keeps going. The short halt and the return at the next close are what keep that cost small.
 
 ## Running on a plain subaccount (testing)
 
@@ -108,7 +144,8 @@ pnpm curator run --vault <id> --strategy BULL_PERPS --plan   # plan orders witho
 | Path | Role |
 |---|---|
 | `src/strategies/` | One pure module per strategy: memory, NAV, shares and markets in, target positions out |
-| `src/engine/` | The vault cycle (queues, sizing, orders), the plain-subaccount cycle and the order planner |
+| `src/engine/` | The vault cycle (queues, sizing, orders), the plain-subaccount cycle, the order planner and the circuit breaker |
+| `src/exchange/dvol.ts` | Deribit DVOL for the circuit breaker |
 | `src/exchange/derive.ts` | The SDK: market data via `client.send` into the shared loader, vault and subaccount reads, `mintShares`, `burnShares`, `rejectDepositRequest`, `orders.place` |
 | `src/exchange/paper.ts` | The simulated vault for `--paper` and the tests |
 | `src/exchange/vaultAction.ts` | Reads the amount or shares out of a queued request's signed action |

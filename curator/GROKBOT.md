@@ -232,6 +232,10 @@ tmux new -d -s derive-12345 '~/derive/bot.sh testnet-12345 BEAR_PERPS 2>&1 | tee
 - **New targets once a day.** After each 00:00 UTC close it re-reads the trend and resizes to the account's current value. Most other cycles send no orders.
 - **Partial fills.** Orders fill at once or cancel. The bot tries again for the rest on the next cycle.
 - **Money you add or remove** is taken into account at the next daily close.
+- **Circuit breaker.** Every minute it checks for a crash against the strategy.
+  - **Bull strategies:** BTC or ETH 20% or more below its 24-hour high, with Deribit's implied-vol index (DVOL) 1.5× or more its 24-hour low.
+  - **Bear strategies:** BTC or ETH 25% or more above its 24-hour low.
+  - **When it trips:** it closes every BTC/ETH position in the subaccount to cash, halts for at least 24 hours, then resumes by itself at the next 00:00 UTC close.
 - **Restarts are safe.** Positions are read from Derive each cycle. The bot's own memory is in `curator/data/testnet-sub12345-BEAR_PERPS/`. Do not delete that folder while positions are open.
 
 ## 8. Monitor it
@@ -246,10 +250,11 @@ Check at least once a day, shortly after 00:00 UTC. Tell your operator about:
 
 - any line containing `cycle failed`, or an order that `failed`, for more than three cycles in a row;
 - no new log line for 15 minutes;
-- a position that does not match the last `target` lines;
+- a position that does not match the last `target` lines (unless the breaker is halted: then the positions should be empty);
+- any `breaker` line, above all `TRIPPED`, or `still open after 5 attempts`;
 - a session key within 5 days of expiring.
 
-There is no automatic stop-loss. Perps at 1.5× can lose a large part of the account in a sharp move against the position; the bull perps strategy fell 72% from its peak at its worst in the 2021–2026 backtest.
+The circuit breaker is not a stop-loss. It only trips on a crash or squeeze of 20–25% within a day, about once a year. Perps at 1.5× can still lose a large part of the account over a slower move against the position. The bull perps strategy fell 72% from its peak at its worst in the 2021–2026 backtest.
 
 ## 9. Stop, close and withdraw
 
@@ -299,6 +304,8 @@ The scripts compare the RPC's chain with the network and refuse to run if they d
 | `change … is below the minimum 0.01` | The account is too small for that side at current prices. Add funds or accept trading ETH only. |
 | `1/2 assets loaded: skipping this cycle` | A market data request failed. The bot retries on the next cycle; report it if it keeps happening. |
 | `filled 0` | The price moved past the bot's limit (0.3% past the mark for perps, 2 vol points for options). It retries on the next cycle. |
+| `breaker: Deribit DVOL … falls back to the price-only rule` | Deribit's vol index could not be read. The bull strategies then trip on a 25% drop alone. Report it if it lasts more than an hour. |
+| `breaker HALTED since …` | The circuit breaker tripped. The positions were closed and the bot waits at least 24 hours. Nothing to do: it resumes by itself at a later 00:00 UTC close. |
 
 ## 13. Report back
 
